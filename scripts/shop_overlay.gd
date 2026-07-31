@@ -72,6 +72,7 @@ func _ready() -> void:
 func _toggle_open() -> void:
 	_open = not _open
 	_panel.visible = _open
+	SFX.play_ui_toggle()
 	if _open:
 		refresh()
 

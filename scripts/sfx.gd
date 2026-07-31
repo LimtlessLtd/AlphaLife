@@ -32,7 +32,14 @@ static func _get_player() -> AudioStreamPlayer:
 static func _build(key: String, notes: Array) -> AudioStreamWAV:
 	if _cache.has(key):
 		return _cache[key]
+	var wav := synthesize(notes)
+	_cache[key] = wav
+	return wav
 
+## Shared synth engine, also used by music.gd for looping background tracks -
+## same note-tuple format as _build() above, just exposed publicly and with
+## an optional seamless loop flag instead of always being cached by key.
+static func synthesize(notes: Array, loop: bool = false) -> AudioStreamWAV:
 	var total_samples: int = 0
 	for n in notes:
 		total_samples += int(n[2] * MIX_RATE)
@@ -74,7 +81,10 @@ static func _build(key: String, notes: Array) -> AudioStreamWAV:
 	wav.format = AudioStreamWAV.FORMAT_16_BITS
 	wav.mix_rate = MIX_RATE
 	wav.stereo = false
-	_cache[key] = wav
+	if loop:
+		wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		wav.loop_begin = 0
+		wav.loop_end = total_samples
 	return wav
 
 static func _play(key: String, notes: Array) -> void:
@@ -143,6 +153,9 @@ static func play_rizz_check() -> void:
 		[988.0, 988.0, 0.08, "square", 0.42],
 		[1319.0, 1319.0, 0.14, "sine", 0.5],
 	])
+
+static func play_ui_toggle() -> void:
+	_play("ui_toggle", [[600.0, 900.0, 0.05, "sine", 0.3]])
 
 static func play_beat_tick() -> void:
 	_play("beat_tick", [[220.0, 220.0, 0.05, "square", 0.22]])

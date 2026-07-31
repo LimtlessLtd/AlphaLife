@@ -42,6 +42,7 @@ func _ready() -> void:
 	_build_marquee()
 	_build_levels_button()
 	_build_trophy()
+	Music.play_title()
 
 func _build_background() -> void:
 	var bg := ColorRect.new()
@@ -171,6 +172,7 @@ func _build_trophy() -> void:
 
 func _go_to_levels() -> void:
 	SFX.play_buy()
+	Music.stop_title()
 	get_tree().change_scene_to_file("res://scenes/LevelSelect.tscn")
 
 func _process(delta: float) -> void:
@@ -216,6 +218,7 @@ func _unhandled_input(event: InputEvent) -> void:
 func _start_game() -> void:
 	_started = true
 	SFX.play_achievement()
+	Music.stop_title()
 	var tween := create_tween()
 	tween.tween_property(_title_label, "modulate:a", 0.0, 0.2)
 	tween.parallel().tween_property(_prompt_label, "modulate:a", 0.0, 0.2)

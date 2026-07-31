@@ -27,6 +27,7 @@ func _ready() -> void:
 	_build_header(vp_size)
 	_build_grid(vp_size)
 	_build_endless_button(vp_size)
+	Music.play_title()
 
 func _build_header(vp_size: Vector2) -> void:
 	var title := Label.new()
@@ -127,7 +128,10 @@ func _build_endless_button(vp_size: Vector2) -> void:
 func _on_tile_pressed(id: String) -> void:
 	GameState.pending_level_id = id
 	SFX.play_buy()
+	Music.stop_title()
 	get_tree().change_scene_to_file("res://scenes/Main.tscn")
 
 func _go_back() -> void:
+	SFX.play_ui_toggle()
+	Music.stop_title()
 	get_tree().change_scene_to_file("res://scenes/TitleScreen.tscn")

@@ -123,6 +123,7 @@ func _ready() -> void:
 	_load()
 	_connect_signals()
 	_start_autosave()
+	Music.play_gameplay()
 	if level_id != "":
 		_start_level()
 
@@ -275,6 +276,8 @@ func _process(delta: float) -> void:
 	var micro_strength: float = speed_intensity * 2.5
 	var micro_offset := Vector2(randf_range(-micro_strength, micro_strength), randf_range(-micro_strength, micro_strength))
 	camera.offset = burst_offset + micro_offset
+
+	Music.set_intensity(1.0 if is_alpha_life else speed_intensity)
 
 	var alpha_mat: ShaderMaterial = alpha_border_rect.material
 	alpha_mat.set_shader_parameter("intensity", 1.0 if is_alpha_life else 0.0)
@@ -560,6 +563,9 @@ func _end_level(won: bool) -> void:
 		return
 	level_active = false
 	aura += level_resource + level_budget
+	Music.stop_gameplay()
+	if is_alpha_life:
+		_deactivate_alpha_life()
 	spawner.stop_and_clear()
 	lane_track.set_process(false)
 	if level_background:
