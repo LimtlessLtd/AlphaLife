@@ -28,6 +28,7 @@ static var _drum_player: AudioStreamPlayer = null
 static var _drop_player: AudioStreamPlayer = null
 static var _title_playing: bool = false
 static var _gameplay_playing: bool = false
+static var _alpha_active: bool = false
 
 static func _root() -> Node:
 	return (Engine.get_main_loop() as SceneTree).root
@@ -35,7 +36,9 @@ static func _root() -> Node:
 static func _ensure_player(existing: AudioStreamPlayer) -> AudioStreamPlayer:
 	if existing != null:
 		return existing
+	Settings.ensure_buses()
 	var p := AudioStreamPlayer.new()
+	p.bus = "Music"
 	_root().add_child(p)
 	return p
 
@@ -53,7 +56,11 @@ static func stop_title() -> void:
 	if _title_player != null:
 		_title_player.stop()
 
-static func play_gameplay() -> void:
+## variant: "default" (endless + most levels), "calm" (Level 1's gentle
+## intro), or "dnb" (Level 11/12's hyper-techno drum & bass max-chaos) - see
+## _bass_for()/_lead_for()/_drum_for() below. Picked once at play_gameplay()
+## time (main.gd._music_variant_for_level()), not swapped mid-run.
+static func play_gameplay(variant: String = "default") -> void:
 	if _gameplay_playing:
 		return
 	_gameplay_playing = true
@@ -62,10 +69,10 @@ static func play_gameplay() -> void:
 	_hype_player = _ensure_player(_hype_player)
 	_drum_player = _ensure_player(_drum_player)
 	_drop_player = _ensure_player(_drop_player)
-	_bass_player.stream = SFX.synthesize(_BASS_NOTES, true)
-	_lead_player.stream = SFX.synthesize(_LEAD_NOTES, true)
+	_bass_player.stream = SFX.synthesize(_bass_for(variant), true)
+	_lead_player.stream = SFX.synthesize(_lead_for(variant), true)
 	_hype_player.stream = SFX.synthesize(_HYPE_NOTES, true, 6)
-	_drum_player.stream = SFX.synthesize(_DRUM_NOTES, true, 5)
+	_drum_player.stream = SFX.synthesize(_drum_for(variant), true, 5)
 	_drop_player.stream = SFX.synthesize(_DROP_NOTES, true, 5)
 	_bass_player.volume_db = -14.0
 	_lead_player.volume_db = -16.0
@@ -81,20 +88,56 @@ static func play_gameplay() -> void:
 	_drop_player.play()
 
 ## t: 0..1 - how "hyped" the gameplay music should read right now (driven
-## from main.gd by run_speed/Alpha Life, same signal as the camera shake).
+## from main.gd by run_speed/boss fights, same signal as the camera shake).
+## Alpha Life does NOT route through here anymore - see set_drop() below -
+## so this only ever pushes the hype layer as far as a boss fight or Level
+## 11/12's own max-chaos variant already would, never all the way to
+## Alpha Life's dedicated treble level.
 static func set_intensity(t: float) -> void:
-	if _hype_player != null:
+	if _hype_player != null and not _alpha_active:
 		_hype_player.volume_db = lerpf(-80.0, -6.0, clampf(t, 0.0, 1.0))
 
-## active: true while Alpha Life is running - swaps in the busier/louder
-## drop layer for the duration, same "ties the power-up to a musical drop"
-## idea as set_intensity() but a harder on/off rather than a ramp.
+## active: true while Alpha Life is running. Originally this just forced
+## set_intensity() to its max, which stopped being audible as "Alpha Life"
+## the moment a boss fight or Level 11/12's dnb variant already had
+## intensity maxed - by Level 12 those overlap constantly. Instead Alpha
+## Life gets its own fixed EQ shape, independent of whatever intensity is
+## already doing: bass boosted, the lead (mid) layer scooped back, the hype
+## (treble) layer pinned brighter than intensity alone ever pushes it, plus
+## the busier drop drum layer - a bass-and-treble-heavy mix that reads as
+## "Alpha Life" by ear alone on every level, not just "everything louder."
 static func set_drop(active: bool) -> void:
+	_alpha_active = active
 	if _drop_player != null:
 		_drop_player.volume_db = -4.0 if active else -80.0
+	if _bass_player != null:
+		_bass_player.volume_db = -6.0 if active else -14.0
+	if _lead_player != null:
+		_lead_player.volume_db = -28.0 if active else -16.0
+	if _hype_player != null:
+		_hype_player.volume_db = -3.0 if active else -80.0
+
+static func _bass_for(variant: String) -> Array:
+	match variant:
+		"calm": return _CALM_BASS_NOTES
+		"dnb": return _DNB_BASS_NOTES
+		_: return _BASS_NOTES
+
+static func _lead_for(variant: String) -> Array:
+	match variant:
+		"calm": return _CALM_LEAD_NOTES
+		"dnb": return _DNB_LEAD_NOTES
+		_: return _LEAD_NOTES
+
+static func _drum_for(variant: String) -> Array:
+	match variant:
+		"calm": return _CALM_DRUM_NOTES
+		"dnb": return _DNB_DRUM_NOTES
+		_: return _DRUM_NOTES
 
 static func stop_gameplay() -> void:
 	_gameplay_playing = false
+	_alpha_active = false
 	if _bass_player != null:
 		_bass_player.stop()
 	if _lead_player != null:
@@ -165,4 +208,58 @@ const _DROP_NOTES := [
 	[65.0, 30.0, 0.085, "square", 1.3], [5200.0, 4200.0, 0.085, "noise", 0.7],
 	[65.0, 30.0, 0.085, "square", 1.3], [5200.0, 4200.0, 0.085, "noise", 0.7],
 	[65.0, 30.0, 0.085, "square", 1.3], [5200.0, 4200.0, 0.085, "noise", 0.7],
+]
+
+## Per-level music variants (.todo.md "Audio polish, round 3"). Level 1's
+## calm intro - fewer, longer, softer notes, same 1.36s total loop length as
+## the default layers above so it still phase-locks with the shared hype/
+## drop layers if those ever get layered on top later.
+const _CALM_BASS_NOTES := [
+	[130.81, 130.81, 0.68, "sine", 0.2], [98.0, 98.0, 0.68, "sine", 0.2],
+]
+const _CALM_LEAD_NOTES := [
+	[523.25, 523.25, 0.34, "sine", 0.16], [659.25, 659.25, 0.34, "sine", 0.16],
+	[587.33, 587.33, 0.34, "sine", 0.16], [523.25, 523.25, 0.34, "sine", 0.16],
+]
+const _CALM_DRUM_NOTES := [
+	[55.0, 30.0, 0.085, "square", 0.6], [0.0, 0.0, 0.085, "silence", 0.0],
+	[0.0, 0.0, 0.085, "silence", 0.0], [0.0, 0.0, 0.085, "silence", 0.0],
+	[0.0, 0.0, 0.085, "silence", 0.0], [0.0, 0.0, 0.085, "silence", 0.0],
+	[0.0, 0.0, 0.085, "silence", 0.0], [0.0, 0.0, 0.085, "silence", 0.0],
+	[55.0, 30.0, 0.085, "square", 0.6], [0.0, 0.0, 0.085, "silence", 0.0],
+	[0.0, 0.0, 0.085, "silence", 0.0], [0.0, 0.0, 0.085, "silence", 0.0],
+	[3200.0, 2600.0, 0.085, "noise", 0.25], [0.0, 0.0, 0.085, "silence", 0.0],
+	[0.0, 0.0, 0.085, "silence", 0.0], [0.0, 0.0, 0.085, "silence", 0.0],
+]
+
+## Level 11/12's "hyper techno drum and bass" max-chaos variant - a wobbling
+## sub-bass (portamento within each note via differing freq_start/freq_end),
+## a wider-register frantic lead, and a syncopated breakbeat instead of the
+## default's four-on-the-floor kick pattern. Same 1.36s total loop length as
+## every other variant so the shared hype/drop layers still phase-lock.
+const _DNB_BASS_NOTES := [
+	[65.41, 49.0, 0.17, "square", 0.32], [49.0, 65.41, 0.17, "square", 0.32],
+	[65.41, 49.0, 0.17, "square", 0.32], [49.0, 65.41, 0.17, "square", 0.32],
+	[49.0, 32.7, 0.17, "square", 0.34], [32.7, 49.0, 0.17, "square", 0.34],
+	[49.0, 32.7, 0.17, "square", 0.34], [32.7, 49.0, 0.17, "square", 0.34],
+]
+const _DNB_LEAD_NOTES := [
+	[1046.5, 1046.5, 0.17, "square", 0.24], [659.25, 659.25, 0.17, "square", 0.24],
+	[1318.51, 1318.51, 0.17, "square", 0.24], [783.99, 783.99, 0.17, "square", 0.24],
+	[1567.98, 1567.98, 0.17, "square", 0.24], [880.0, 880.0, 0.17, "square", 0.24],
+	[1318.51, 1318.51, 0.17, "square", 0.24], [1046.5, 1046.5, 0.17, "square", 0.24],
+]
+## Kicks land on steps 0/2/8/12 (syncopated, not just 0/8) and snares on
+## 3/6/11/14 - a breakbeat shape instead of the base layer's straight
+## four-on-the-floor, which is what actually reads as "drum and bass"
+## rather than just "faster techno."
+const _DNB_DRUM_NOTES := [
+	[58.0, 30.0, 0.085, "square", 1.4], [3800.0, 2600.0, 0.085, "noise", 0.6],
+	[58.0, 30.0, 0.085, "square", 1.2], [200.0, 150.0, 0.085, "noise", 1.15],
+	[3800.0, 2600.0, 0.085, "noise", 0.6], [0.0, 0.0, 0.085, "silence", 0.0],
+	[200.0, 150.0, 0.085, "noise", 1.15], [3800.0, 2600.0, 0.085, "noise", 0.6],
+	[58.0, 30.0, 0.085, "square", 1.4], [3800.0, 2600.0, 0.085, "noise", 0.6],
+	[0.0, 0.0, 0.085, "silence", 0.0], [200.0, 150.0, 0.085, "noise", 1.15],
+	[58.0, 30.0, 0.085, "square", 1.2], [3800.0, 2600.0, 0.085, "noise", 0.6],
+	[200.0, 150.0, 0.085, "noise", 1.15], [3800.0, 2600.0, 0.085, "noise", 0.6],
 ]

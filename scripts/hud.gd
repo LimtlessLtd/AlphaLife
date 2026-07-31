@@ -150,6 +150,11 @@ func update_state(aura: float, combo: int, best_combo: int, distance: int, fails
 			_punch(_combo_label)
 	_combo_label.text = "COMBO x%d (best %d)" % [combo, best_combo]
 
+## Overclock Shift (.todo.md Shop Rework) - tints the Aura number itself
+## orange for the duration, on top of the runner's own glow.
+func set_overclock(active: bool) -> void:
+	_aura_label.add_theme_color_override("font_color", Color(1.0, 0.6, 0.15) if active else Color(1.0, 0.9, 0.2))
+
 func update_alpha(meter: float, active: bool, time_left: float, duration: float) -> void:
 	_alpha_bar_bg.visible = active or meter > 0.0
 	_alpha_bar_fill.visible = _alpha_bar_bg.visible

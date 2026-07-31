@@ -122,6 +122,61 @@ def draw_gen_skibidi_uncle(c):
     c.rect(12, 27, 16, 4.5, rx=2.2, fill="#FF9500", outline=1.2)
 
 
+# ------------------------------------------------------ shop rework defs --
+
+def draw_def_npc_goy(c):
+    c.circle(20, 22, 16, fill="#2AD8FF", outline=2.2, highlight=(13, 15, 7, 0.4))
+    c.rect(13, 3, 14, 9, rx=3, fill="#0a3a5c", outline=1.6)
+    c.circle(14, 21, 3, fill="#ffffff", outline=0.8, highlight=False)
+    c.flat_ellipse(14, 21, 1.4, 1.4, fill="#111111")
+    c.circle(26, 21, 3, fill="#ffffff", outline=0.8, highlight=False)
+    c.flat_ellipse(26, 21, 1.4, 1.4, fill="#111111")
+    c.rect(15, 28, 10, 4, rx=1.5, fill="#0a3a5c", outline=1.2)
+    c.ring(20, 22, 15, stroke="#eafcff", width=1.4, opacity=0.5)
+
+
+def draw_def_npc_bodyguard(c):
+    c.polygon([(20, 3), (34, 10), (34, 24), (20, 37), (6, 24), (6, 10)],
+               fill="#B84FFF", outline=2.4, highlight=(15, 12, 9, 0.35))
+    c.circle(20, 17, 9, fill="#FFD9A0", outline=1.8, highlight=(17, 14, 4, 0.4))
+    c.flat_ellipse(16, 17, 1.3, 1.3, fill="#111111")
+    c.flat_ellipse(24, 17, 1.3, 1.3, fill="#111111")
+    c.rect(12, 26, 16, 7, rx=2, fill="#3D1B6E", outline=1.6)
+    c.flat_rect(15, 21, 10, 2.4, fill="#241a2e")
+
+
+def draw_pu_aura_magnet(c):
+    c.rect(6, 4, 28, 14, rx=7, fill="#C7CBD1", outline=2.2, highlight=(20, 8, 8, 0.3))
+    c.rect(8, 14, 9, 20, rx=3, fill="#FF3B5C", outline=2.0, highlight=(12, 18, 4, 0.3))
+    c.rect(23, 14, 9, 20, rx=3, fill="#339CFF", outline=2.0, highlight=(27, 18, 4, 0.3))
+    c.flat_rect(8, 30, 9, 4, fill="#ffffff")
+    c.flat_rect(23, 30, 9, 4, fill="#ffffff")
+
+
+def draw_pu_overclock(c):
+    c.circle(20, 20, 17, fill="#FF7A1A", outline=2.4, highlight=(13, 13, 8, 0.4))
+    c.path_fill([('M', 22, 4), ('L', 10, 22), ('L', 18, 22), ('L', 15, 36),
+                 ('L', 30, 16), ('L', 21, 16), ('Z',)], fill="#FFE066", outline=1.4)
+
+
+def draw_pu_golden_touch(c):
+    c.circle(20, 20, 17, fill="#FFD60A", outline=2.4, highlight=(13, 13, 8, 0.45))
+    star = [('M', 20, 7), ('L', 23, 16), ('L', 33, 16), ('L', 25, 22), ('L', 28, 32),
+            ('L', 20, 26), ('L', 12, 32), ('L', 15, 22), ('L', 7, 16), ('L', 17, 16), ('Z',)]
+    c.path_fill(star, fill="#FFF7B0", outline=1.2)
+    c.flat_ellipse(9, 10, 1.6, 1.6, fill="#ffffff")
+    c.flat_ellipse(31, 12, 1.3, 1.3, fill="#ffffff")
+
+
+def draw_pu_combo_shield(c):
+    c.polygon([(20, 3), (34, 9), (34, 20), (20, 37), (6, 20), (6, 9)],
+               fill="#2AD8FF", outline=2.4, highlight=(15, 10, 9, 0.35))
+    c.polygon([(20, 9), (28, 13), (28, 20), (20, 31), (12, 20), (12, 13)],
+               fill="#0a3a5c", outline=1.4)
+    c.flat_rect(18, 15, 4, 10, fill="#ffffff")
+    c.flat_rect(15, 18, 10, 4, fill="#ffffff")
+
+
 # ------------------------------------------------------------- level 1 ----
 
 def draw_lvl1_toilet(c):
@@ -381,6 +436,12 @@ SPRITES = [
     ("gen_ohio_rizzler", 40, 40, draw_gen_ohio_rizzler),
     ("gen_sigma_goblin", 40, 40, draw_gen_sigma_goblin),
     ("gen_skibidi_uncle", 40, 40, draw_gen_skibidi_uncle),
+    ("def_npc_goy", 40, 40, draw_def_npc_goy),
+    ("def_npc_bodyguard", 40, 40, draw_def_npc_bodyguard),
+    ("pu_aura_magnet", 40, 40, draw_pu_aura_magnet),
+    ("pu_overclock", 40, 40, draw_pu_overclock),
+    ("pu_golden_touch", 40, 40, draw_pu_golden_touch),
+    ("pu_combo_shield", 40, 40, draw_pu_combo_shield),
     ("lvl1_toilet", 70, 40, draw_lvl1_toilet),
     ("lvl1_pipe_valve", 70, 24, draw_lvl1_pipe_valve),
     ("lvl2_raccoon", 70, 40, draw_lvl2_raccoon),

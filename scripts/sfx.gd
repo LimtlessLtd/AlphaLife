@@ -19,8 +19,10 @@ static func _root() -> Node:
 	return (Engine.get_main_loop() as SceneTree).root
 
 static func _get_player() -> AudioStreamPlayer:
+	Settings.ensure_buses()
 	if _pool.size() < POOL_SIZE:
 		var p := AudioStreamPlayer.new()
+		p.bus = "SFX"
 		_root().add_child(p)
 		_pool.append(p)
 		return p
@@ -239,11 +241,166 @@ static func play_metal_pipe() -> void:
 	# a beating/metallic comedic "clang" on missed missiles.
 	_play("metal_pipe", [[1800.0, 1750.0, 0.35, "bell", 0.35]])
 
+## Meme-coded stings, round 2 (.todo.md "More meme-coded stings") - same hard
+## rule as round 1: every one of these is synthesized PCM, never a sampled/
+## ripped clip, even where the sting is "an approximation of X."
+
+static func play_sad_trombone() -> void:
+	# Classic descending "womp womp womp" - comedic, not harsh, for a miss
+	# that costs nothing (e.g. a Falling Drop good roll left on the ground).
+	_play("sad_trombone", [
+		[300.0, 260.0, 0.22, "saw", 0.32],
+		[260.0, 220.0, 0.22, "saw", 0.32],
+		[220.0, 140.0, 0.4, "saw", 0.34],
+	])
+
+static func play_sad_violin() -> void:
+	# Melancholic descending minor-ish sweep for a mock-tragic (not really
+	# punishing) moment - e.g. a Rizz Check whiffed.
+	_play("sad_violin", [
+		[659.25, 587.33, 0.3, "sine", 0.28],
+		[587.33, 523.25, 0.3, "sine", 0.26],
+		[523.25, 392.0, 0.5, "sine", 0.24],
+	])
+
+static func play_bass_rumble() -> void:
+	# Low sustained rumble (Spider-Man "Prowler"-style), not a quick thump -
+	# an "impending doom" telegraph, e.g. a boss about to appear.
+	_play("bass_rumble", [
+		[70.0, 55.0, 0.4, "square", 0.5],
+		[55.0, 40.0, 0.4, "noise", 0.35],
+		[45.0, 30.0, 0.5, "square", 0.55],
+	])
+
+static func play_anime_wow() -> void:
+	# Ascending pitch-warble exaggerated-surprise sting for a big positive
+	# moment on top of whatever else is already playing there.
+	_play("anime_wow", [
+		[300.0, 900.0, 0.12, "sine", 0.35],
+		[850.0, 1400.0, 0.1, "sine", 0.4],
+		[1300.0, 1800.0, 0.14, "sine", 0.42],
+	])
+
+static func play_defeat_stab() -> void:
+	# Short dramatic descending synth/brass stab (Fortnite-style) for the
+	# common "you lost the level" case - play_coffin_dance() below is the
+	# rarer, bigger version of this same beat.
+	_play("defeat_stab", [
+		[440.0, 440.0, 0.05, "saw", 0.5],
+		[349.23, 349.23, 0.05, "saw", 0.5],
+		[293.66, 220.0, 0.3, "saw", 0.55],
+	])
+
+static func play_coffin_dance() -> void:
+	# A synthesized approximation of "Astronomia"'s driving minor-key
+	# riff shape (not the actual melody) - reserved for a level lost with
+	# essentially zero progress, not the common per-obstacle fail path, so
+	# the joke doesn't wear out.
+	_play("coffin_dance", [
+		[293.66, 293.66, 0.12, "square", 0.4], [349.23, 349.23, 0.12, "square", 0.4],
+		[392.0, 392.0, 0.12, "square", 0.42], [349.23, 349.23, 0.12, "square", 0.4],
+		[293.66, 293.66, 0.12, "square", 0.4], [349.23, 349.23, 0.12, "square", 0.4],
+		[440.0, 440.0, 0.12, "square", 0.44], [392.0, 392.0, 0.18, "square", 0.46],
+	])
+
+static func play_projectile_telegraph() -> void:
+	# Incoming Projectile telegraph (.todo.md Audio polish round 3) - a
+	# short double-blip alarm, distinct from play_intercept()'s resolve
+	# sting, played the instant a Missile spawns (its warning-flash phase).
+	_play("projectile_telegraph", [
+		[500.0, 500.0, 0.06, "square", 0.3],
+		[0.0, 0.0, 0.03, "silence", 0.0],
+		[500.0, 500.0, 0.06, "square", 0.3],
+	])
+
+static func play_drop_good() -> void:
+	# Falling Drop good resolve - its own bright chime rather than borrowing
+	# play_achievement(), which should stay reserved for real achievements.
+	_play("drop_good", [
+		[880.0, 880.0, 0.06, "sine", 0.35],
+		[1174.66, 1174.66, 0.06, "sine", 0.38],
+		[1567.98, 1567.98, 0.12, "sine", 0.42],
+	])
+
+## Shop Rework stings (.todo.md) - Defenders/Power-ups feedback.
+
+static func play_goy_pew() -> void:
+	# NPC Goy auto-intercept: quick rising-then-falling laser blip, distinct
+	# from play_intercept()'s manual-tap sting so auto vs manual reads apart.
+	_play("goy_pew", [
+		[1400.0, 2200.0, 0.04, "square", 0.35],
+		[2200.0, 900.0, 0.06, "sine", 0.4],
+	])
+
+static func play_shield_pop() -> void:
+	# Shared "a hit was absorbed" sting for NPC Bodyguard and Combo Shield -
+	# a bright rising ping that pops down into a short thud.
+	_play("shield_pop", [
+		[500.0, 900.0, 0.05, "sine", 0.4],
+		[900.0, 500.0, 0.1, "square", 0.35],
+	])
+
+## Title screen tappable floaters (.todo.md Title Screen Overhaul) - a short
+## bright blip whose pitch climbs with `tier` (the floater's own tap count),
+## so mashing the same one repeatedly feels like it's "charging up" toward
+## its pop. tier is clamped so it never gets silly-high pitched.
+static func play_menu_boop(tier: int = 1) -> void:
+	var t: int = clampi(tier, 1, 8)
+	var base: float = 480.0 + float(t) * 90.0
+	_play("menu_boop_%d" % t, [[base, base * 1.6, 0.07, "sine", 0.4]])
+
+static var _overclock_player: AudioStreamPlayer = null
+
+# Dedicated (non-pooled) player, same reasoning as play_alpha_loop() - an
+# ~8s+ hold can't survive the shared round-robin pool.
+static func play_overclock_loop() -> void:
+	Settings.ensure_buses()
+	if _overclock_player == null:
+		_overclock_player = AudioStreamPlayer.new()
+		_overclock_player.bus = "SFX"
+		_root().add_child(_overclock_player)
+	_overclock_player.stream = _build_overclock_loop()
+	_overclock_player.volume_db = -10.0
+	_overclock_player.play()
+
+static func stop_overclock_loop() -> void:
+	if _overclock_player != null:
+		_overclock_player.stop()
+
+static func _build_overclock_loop() -> AudioStreamWAV:
+	var key := "overclock_loop"
+	if _cache.has(key):
+		return _cache[key]
+
+	var duration := 0.4
+	var sample_count: int = int(duration * MIX_RATE)
+	var bytes := PackedByteArray()
+	bytes.resize(sample_count * 2)
+	for i in range(sample_count):
+		var t: float = float(i) / float(MIX_RATE)
+		var tone: float = sin(t * TAU * 220.0) * 0.4 + sin(t * TAU * 440.3) * 0.3
+		var buzz: float = 0.6 + 0.4 * sin(t * TAU * 8.0)
+		var sample: float = clampf(tone * buzz * 0.22, -1.0, 1.0)
+		bytes.encode_s16(i * 2, int(sample * 32767.0))
+
+	var wav := AudioStreamWAV.new()
+	wav.data = bytes
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = MIX_RATE
+	wav.stereo = false
+	wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	wav.loop_begin = 0
+	wav.loop_end = sample_count
+	_cache[key] = wav
+	return wav
+
 # Dedicated (non-pooled) player so an ~8s hum can't get stolen mid-play by
 # the shared round-robin pool the way a one-shot _play() call would.
 static func play_alpha_loop() -> void:
+	Settings.ensure_buses()
 	if _alpha_player == null:
 		_alpha_player = AudioStreamPlayer.new()
+		_alpha_player.bus = "SFX"
 		_root().add_child(_alpha_player)
 	_alpha_player.stream = _build_alpha_loop()
 	_alpha_player.volume_db = -8.0

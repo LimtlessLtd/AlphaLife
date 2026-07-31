@@ -13,6 +13,8 @@ signal missile_intercepted(world_pos: Vector2, resource_color: Color)
 signal missile_missed
 signal chaos_burst_started
 signal pickup_stolen(world_pos: Vector2)
+signal drop_collected(kind: int, world_pos: Vector2)
+signal drop_landed(kind: int, world_pos: Vector2)
 
 const SPAWN_Y := -60.0
 const HIT_BAND := 55.0
@@ -29,12 +31,37 @@ const STREAM_MAX_LEN := 6
 const STREAM_START_CHANCE := 0.4
 const STREAM_END_OBSTACLE_CHANCE := 0.55 # route the tail of a stream into a skill check
 
+# Incoming Projectiles (.todo.md Shop Rework) - endless-mode-only hazard that
+# reuses Missile/missile_rate's existing telegraph+homing behavior. Interval
+# tightens as run_progress (main.gd's speed_intensity) climbs, same "scales
+# with progress" idea run_speed's own ramp already uses.
+const PROJECTILE_INTERVAL_START := 25.0
+const PROJECTILE_INTERVAL_MIN := 10.0
+
+# Aura Magnet (.todo.md Shop Rework) - px/s pickups accelerate sideways once
+# inside magnet_radius, on top of their normal downward scroll speed.
+const MAGNET_PULL_SPEED := 260.0
+
+# Falling Drops (.todo.md) - screen-wide, not lane-locked. Interval/speed
+# scale with level index (Level Mode) or run_progress (endless), same
+# "scales with progress" shape as Incoming Projectiles above.
+const DROP_INTERVAL_START := 25.0
+const DROP_INTERVAL_MIN := 4.0
+const DROP_SPEED_START := 120.0
+const DROP_SPEED_MAX := 700.0
+const DROP_SPAWN_Y := -40.0
+const DROP_TAP_RADIUS := 50.0
+const DROP_GOOD_CHANCE := 0.65
+
 var lane_xs: Array = []
 var hit_y: float = 500.0
 var run_speed: float = 400.0
+var run_progress: float = 0.0 # 0..1, mirrors main.gd's speed_intensity
 var runner: Runner = null
 var level_def: Dictionary = {} # empty = endless mode, no reskin/modifiers
 var stolen_lane: int = -1 # Level 6: pickups spawned in this lane get stolen
+var magnet_radius: float = 0.0 # Aura Magnet - 0 disables the pull entirely
+var golden_touch_active: bool = false # Golden Touch - pickups spawn gold+shiny
 
 var _active: Array[RunnerEntity] = []
 var _timer: Timer
@@ -43,8 +70,11 @@ var _stream_remaining: int = 0
 var _stream_end_obstacle_lane: int = -1
 var _active_missiles: Array = []
 var _missile_t: float = 0.0
+var _projectile_t: float = 0.0
 var _chaos_t: float = 0.0
 var _in_chaos: bool = false
+var _active_drops: Array = []
+var _drop_t: float = 0.0
 
 func setup(p_lane_xs: Array, p_hit_y: float, p_runner: Runner, p_level_def: Dictionary = {}) -> void:
 	lane_xs = p_lane_xs
@@ -139,6 +169,11 @@ func _spawn_pickup(lane: int, trailing: bool) -> void:
 	if not level_def.is_empty():
 		pickup.tint = level_def.get("resource_color", Color(1, 1, 1, 1))
 		pickup.shine = level_def.has("decoy_chance")
+	if golden_touch_active:
+		# Golden Touch (.todo.md Shop Rework) - reuses Level 8's existing
+		# periodic-flash "shine" tell as the sparkle, wins over any level tint.
+		pickup.tint = Color(1.0, 0.85, 0.15)
+		pickup.shine = true
 	if trailing:
 		# Faint connector reaching back toward the previous coin in this
 		# stream, spaced to match how far apart same-lane spawns land.
@@ -171,6 +206,15 @@ func _process(delta: float) -> void:
 			_active.remove_at(i)
 			continue
 		node.position.y += run_speed * delta
+		if magnet_radius > 0.0 and node is RunnerPickup and not node.resolved and not node.stolen:
+			var d: float = node.global_position.distance_to(runner.global_position)
+			if d <= magnet_radius:
+				if not node.pulled:
+					node.set_pulled(true)
+				node.lane = runner.lane
+				node.position.x = move_toward(node.position.x, runner.global_position.x, MAGNET_PULL_SPEED * delta)
+			elif node.pulled:
+				node.set_pulled(false)
 		if not node.resolved and node.position.y >= hit_y - HIT_BAND and node.position.y <= hit_y + HIT_BAND:
 			node.resolved = true
 			_resolve(node)
@@ -183,6 +227,31 @@ func _process(delta: float) -> void:
 		if _missile_t >= 1.0 / float(level_def.missile_rate):
 			_missile_t = 0.0
 			spawn_missile()
+
+	if level_def.is_empty():
+		_projectile_t += delta
+		var interval: float = lerpf(PROJECTILE_INTERVAL_START, PROJECTILE_INTERVAL_MIN, clampf(run_progress, 0.0, 1.0))
+		if _projectile_t >= interval:
+			_projectile_t = 0.0
+			spawn_missile()
+
+	_drop_t += delta
+	if _drop_t >= _drop_interval() * randf_range(0.8, 1.2):
+		_drop_t = 0.0
+		_spawn_drop()
+	for i in range(_active_drops.size() - 1, -1, -1):
+		var drop = _active_drops[i]
+		if not is_instance_valid(drop):
+			_active_drops.remove_at(i)
+			continue
+		if drop.resolved:
+			continue
+		drop.position.y += drop.fall_speed * delta
+		if drop.position.y >= hit_y:
+			drop.resolved = true
+			drop_landed.emit(drop.kind, drop.global_position)
+			drop.queue_free()
+			_active_drops.remove_at(i)
 
 	if level_def.has("chaos_calm"):
 		_chaos_t += delta
@@ -208,9 +277,53 @@ func spawn_missile() -> void:
 	missile.landed.connect(_on_missile_landed)
 	_active_missiles.append(missile)
 
+## 0..1 - level index 1..12 in Level Mode, run_progress (speed_intensity) in
+## endless mode, same "scales with progress" idea used elsewhere in this file.
+func _drop_progress() -> float:
+	if level_def.is_empty():
+		return clampf(run_progress, 0.0, 1.0)
+	return clampf((float(level_def.get("index", 1)) - 1.0) / 11.0, 0.0, 1.0)
+
+func _drop_interval() -> float:
+	return lerpf(DROP_INTERVAL_START, DROP_INTERVAL_MIN, _drop_progress())
+
+func _drop_fall_speed() -> float:
+	return lerpf(DROP_SPEED_START, DROP_SPEED_MAX, _drop_progress())
+
+func _spawn_drop() -> void:
+	var drop := FallingDrop.new()
+	drop.kind = FallingDrop.Kind.GOOD if randf() < DROP_GOOD_CHANCE else FallingDrop.Kind.STINKY
+	drop.fall_speed = _drop_fall_speed()
+	var vp_w: float = get_viewport().get_visible_rect().size.x
+	drop.position = Vector2(randf_range(60.0, vp_w - 60.0), DROP_SPAWN_Y)
+	add_child(drop)
+	_active_drops.append(drop)
+
+## Same tap-radius-hit-test shape as try_intercept_missile() above - works
+## for both a good drop (claim the reward) and a stinky one (destroy it
+## harmlessly before it lands), main.gd's drop_collected handler tells them apart.
+func try_tap_drop(screen_pos: Vector2) -> bool:
+	for drop in _active_drops:
+		if is_instance_valid(drop) and not drop.resolved and drop.global_position.distance_to(screen_pos) <= DROP_TAP_RADIUS:
+			var kind: int = drop.kind
+			var pos: Vector2 = drop.global_position
+			drop.resolve()
+			drop_collected.emit(kind, pos)
+			return true
+	return false
+
 func try_intercept_missile(screen_pos: Vector2) -> bool:
 	for m in _active_missiles:
 		if is_instance_valid(m) and not m.resolved and m.global_position.distance_to(screen_pos) <= Missile.INTERCEPT_RADIUS:
+			m.intercept()
+			return true
+	return false
+
+## NPC Goy (.todo.md Shop Rework Defenders) - same intercept() path/reward
+## as a manual tap, just picked automatically instead of by screen position.
+func auto_intercept_one() -> bool:
+	for m in _active_missiles:
+		if is_instance_valid(m) and not m.resolved:
 			m.intercept()
 			return true
 	return false
@@ -237,6 +350,10 @@ func stop_and_clear() -> void:
 		if is_instance_valid(m):
 			m.queue_free()
 	_active_missiles.clear()
+	for drop in _active_drops:
+		if is_instance_valid(drop):
+			drop.queue_free()
+	_active_drops.clear()
 
 func _resolve(node: Node2D) -> void:
 	if node.lane != runner.lane:
@@ -246,6 +363,7 @@ func _resolve(node: Node2D) -> void:
 			pickup_stolen.emit(node.global_position)
 		else:
 			pickup_collected.emit(node.amount)
+			node.resolve_collect()
 	else:
 		var dodged: bool = (node.kind == RunnerObstacle.Kind.LOW and runner.is_jumping) or \
 			(node.kind == RunnerObstacle.Kind.HIGH and runner.is_sliding)

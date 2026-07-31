@@ -57,6 +57,8 @@ func _ready() -> void:
 	pulse.tween_property(_warn_label, "scale", Vector2(1.4, 1.4), 0.12).set_trans(Tween.TRANS_SINE)
 	pulse.tween_property(_warn_label, "scale", Vector2(1.0, 1.0), 0.12).set_trans(Tween.TRANS_SINE)
 
+	SFX.play_projectile_telegraph()
+
 func _process(delta: float) -> void:
 	if resolved:
 		return

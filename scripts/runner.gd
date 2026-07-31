@@ -22,6 +22,13 @@ var run_speed: float = 400.0
 var is_alpha: bool = false
 var controls_reversed: bool = false # Level 10: lane + jump/slide remapped
 
+# Shop Rework power-ups (.todo.md) - purely visual state pushed by main.gd.
+var is_overclock: bool = false
+var magnet_radius: float = 0.0
+var shield_owned: bool = false
+var shield_ready: bool = false
+var shield_cd_ratio: float = 0.0 # 0..1 while recharging, ignored once ready
+
 var _trail_t: float = 0.0
 
 var _jump_t: float = 0.0
@@ -58,7 +65,48 @@ func set_controls_reversed(active: bool) -> void:
 
 func set_alpha(active: bool) -> void:
 	is_alpha = active
-	_sprite.modulate = Color(1.7, 1.35, 0.4) if active else Color(1, 1, 1)
+	_update_modulate()
+
+## Overclock Shift (.todo.md Shop Rework): orange tint while active, loses
+## out to Alpha Life's gold tint if both are somehow active at once.
+func set_overclock(active: bool) -> void:
+	if is_overclock == active:
+		return
+	is_overclock = active
+	_update_modulate()
+
+func _update_modulate() -> void:
+	if is_alpha:
+		_sprite.modulate = Color(1.7, 1.35, 0.4)
+	elif is_overclock:
+		_sprite.modulate = Color(1.6, 1.0, 0.4)
+	else:
+		_sprite.modulate = Color(1, 1, 1)
+
+## Aura Magnet radius ring (.todo.md Shop Rework) - 0 hides it.
+func set_magnet_radius(r: float) -> void:
+	if magnet_radius != r:
+		magnet_radius = r
+		queue_redraw()
+
+## Combo Shield bubble/cooldown ring (.todo.md Shop Rework) - hidden entirely
+## until owned; shows a filled bubble while ready, a recharging ring while not.
+func set_shield_state(owned: bool, ready: bool, cd_ratio: float) -> void:
+	shield_owned = owned
+	shield_ready = ready
+	shield_cd_ratio = cd_ratio
+	queue_redraw()
+
+func _draw() -> void:
+	var center := Vector2(0, -60)
+	if magnet_radius > 0.0:
+		draw_arc(center, magnet_radius, 0, TAU, 48, Color(0.4, 0.9, 1.0, 0.35), 3.0)
+	if shield_owned:
+		if shield_ready:
+			draw_circle(center, 62.0, Color(0.2, 0.85, 1.0, 0.16))
+			draw_arc(center, 62.0, 0, TAU, 48, Color(0.3, 0.9, 1.0, 0.6), 2.5)
+		else:
+			draw_arc(center, 62.0, -PI / 2.0, -PI / 2.0 + TAU * clampf(shield_cd_ratio, 0.0, 1.0), 48, Color(0.3, 0.9, 1.0, 0.5), 3.0)
 
 func _spawn_trail_ghost() -> void:
 	var ghost := Sprite2D.new()

@@ -5,9 +5,10 @@ class_name FailFeedback
 ## a desktop-friendly shake+flash+rumble fallback, a screen-filling roast
 ## phrase, a particle burst, and a harsh buzzer sound.
 static func trigger(main: Node) -> void:
-	Input.vibrate_handheld(220)
-	if Input.get_connected_joypads().size() > 0:
-		Input.start_joy_vibration(0, 0.9, 0.9, 0.3)
+	if Settings.vibration_enabled:
+		Input.vibrate_handheld(220)
+		if Input.get_connected_joypads().size() > 0:
+			Input.start_joy_vibration(0, 0.9, 0.9, 0.3)
 	main.screen_shake(26.0, 0.35)
 	main.flash_screen(Color(1.0, 0.15, 0.15, 0.55), 0.3)
 	main.flash_edges(Color(0.15, 0.9, 0.35), 0.4)

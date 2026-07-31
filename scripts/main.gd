@@ -31,10 +31,36 @@ var run_speed: float = RUN_SPEED_START
 var owned: Dictionary = {} # generator id (String) -> count (int)
 var unlocked_achievements: Dictionary = {} # achievement id (String) -> true
 
+# "Sigma Grindset Reset" (.todo.md Core UX's resolved note / Fresh Ideas'
+# Prestige-Rebirth loop) - the one deliberate exception alongside
+# cleared_levels: Grindset Tokens survive a full relaunch in the same
+# trimmed save blob (_save()/_load() below), unlike aura/owned/etc, which
+# reset to zero every session.
+const GRINDSET_TOKENS_PER := 200000.0 # total_collected needed per token
+const GRINDSET_RATE_BONUS := 0.05 # +5% idle rate per token, permanent
+var grindset_tokens: int = 0
+
 var is_alpha_life: bool = false
 var alpha_meter: float = 0.0
 var _alpha_life_t: float = 0.0
 var _base_run_speed: float = RUN_SPEED_START
+
+# Shop Rework (.todo.md) - Defenders: two purchase axes per Defenders.LIST
+# entry (id -> count owned / id -> current tier, 0 = not yet owned), plus the
+# actual on-screen companion nodes those purchases spawn.
+var owned_defenders: Dictionary = {} # defender id (String) -> count (int)
+var defender_tier: Dictionary = {} # defender id (String) -> tier (int)
+var _defender_companions: Dictionary = {} # defender id (String) -> Array[DefenderCompanion]
+
+# Shop Rework - Aura Power-ups.
+var magnet_tier: int = 0
+var combo_shield_owned: bool = false
+var _combo_shield_ready: bool = true
+var _combo_shield_cd_t: float = 0.0
+var _overclock_t: float = 0.0
+var _golden_touch_t: float = 0.0
+var _was_overclock: bool = false
+var _goy_boost_t: float = 0.0 # Falling Drops "good" reward - temp +1 NPC Goy tier
 
 # Level Mode (see .todo.md "NEXT PROJECT: Level Mode"). level_id == "" is
 # endless mode - every branch below is gated on that so endless play is
@@ -123,7 +149,7 @@ func _ready() -> void:
 	_load()
 	_connect_signals()
 	_start_autosave()
-	Music.play_gameplay()
+	Music.play_gameplay(_music_variant_for_level())
 	if level_id != "":
 		_start_level()
 
@@ -181,6 +207,8 @@ func _build_scene() -> void:
 	shop.main = self
 	add_child(shop)
 
+	_build_menu_button()
+
 	toasts = Toast.new()
 	add_child(toasts)
 
@@ -210,6 +238,45 @@ func _build_scene() -> void:
 	edge_rect.material = edge_mat
 	flash_layer.add_child(edge_rect)
 
+## "MENU" button (.todo.md Core UX) - the only way back to TitleScreen.tscn
+## mid-run before this existed was quitting the app outright. Same non-modal
+## CanvasLayer-overlay-on-top-of-the-still-running-game pattern ShopOverlay's
+## SHOP toggle already uses; no "are you sure?" confirmation needed since
+## leaving a run costs nothing (session-only progress, see _save()/_load()).
+func _build_menu_button() -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 20
+	add_child(layer)
+
+	var btn := Button.new()
+	btn.text = "MENU"
+	btn.position = Vector2(130, 130)
+	btn.size = Vector2(90, 44)
+	btn.add_theme_font_size_override("font_size", 16)
+	btn.add_theme_color_override("font_color", Color(1, 1, 1))
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.85, 0.3, 0.3)
+	style.set_corner_radius_all(10)
+	btn.add_theme_stylebox_override("normal", style)
+	btn.add_theme_stylebox_override("hover", style)
+	btn.add_theme_stylebox_override("pressed", style)
+	btn.pressed.connect(_on_menu_pressed)
+	layer.add_child(btn)
+
+## Music/SFX loop players are parented to the SceneTree root and survive
+## scene changes on their own (see music.gd's header) - every scene-change
+## call site has to explicitly stop whichever ones it started, same as
+## _end_level() already does, or they'd keep playing forever under the title
+## screen.
+func _on_menu_pressed() -> void:
+	SFX.play_ui_toggle()
+	Music.stop_gameplay()
+	if is_alpha_life:
+		SFX.stop_alpha_loop()
+	if _overclock_t > 0.0:
+		SFX.stop_overclock_loop()
+	get_tree().change_scene_to_file("res://scenes/TitleScreen.tscn")
+
 func _connect_signals() -> void:
 	spawner.pickup_collected.connect(_on_pickup_collected)
 	spawner.pickup_spawned.connect(_on_pickup_spawned)
@@ -218,6 +285,8 @@ func _connect_signals() -> void:
 	spawner.missile_missed.connect(_on_missile_missed)
 	spawner.chaos_burst_started.connect(_on_chaos_burst_started)
 	spawner.pickup_stolen.connect(_on_pickup_stolen)
+	spawner.drop_collected.connect(_on_drop_collected)
+	spawner.drop_landed.connect(_on_drop_landed)
 	runner.tapped.connect(_on_runner_tapped)
 
 func _process(delta: float) -> void:
@@ -245,6 +314,7 @@ func _process(delta: float) -> void:
 	runner.run_speed = run_speed
 	if level_background:
 		level_background.run_speed = run_speed
+	spawner.golden_touch_active = _golden_touch_t > 0.0
 
 	if is_alpha_life:
 		_alpha_life_t -= delta
@@ -252,6 +322,8 @@ func _process(delta: float) -> void:
 			_deactivate_alpha_life()
 
 	var idle_rate: float = _total_rate()
+	if _overclock_t > 0.0:
+		idle_rate *= 2.0
 	if level_id != "" and level_def.has("start_budget"):
 		# Level 5: no passive income at all - the only income is the fixed
 		# starting budget plus whatever's collected on-track.
@@ -260,6 +332,9 @@ func _process(delta: float) -> void:
 		_aura_gain_paused_t = maxf(0.0, _aura_gain_paused_t - delta)
 	else:
 		aura += idle_rate * delta
+
+	_update_power_ups(delta)
+	_update_defenders(delta)
 
 	_time_since_last_pickup += delta
 	if _time_since_last_pickup > COMBO_TIMEOUT and combo > 0:
@@ -273,11 +348,15 @@ func _process(delta: float) -> void:
 	# Constant micro-shake that scales with run_speed itself (not just fail/
 	# milestone bursts) so higher speed always feels a little more unstable.
 	var speed_intensity: float = clampf((run_speed - RUN_SPEED_START) / (RUN_SPEED_MAX - RUN_SPEED_START), 0.0, 1.0)
+	spawner.run_progress = speed_intensity
 	var micro_strength: float = speed_intensity * 2.5
 	var micro_offset := Vector2(randf_range(-micro_strength, micro_strength), randf_range(-micro_strength, micro_strength))
 	camera.offset = burst_offset + micro_offset
 
-	Music.set_intensity(1.0 if is_alpha_life else speed_intensity)
+	# Boss-fight musical intensity (.todo.md Audio polish round 3) - reads as
+	# musically bigger while a boss is up. Alpha Life deliberately does NOT
+	# route through this anymore - see Music.set_drop()'s doc comment for why.
+	Music.set_intensity(1.0 if active_boss != null else speed_intensity)
 
 	var alpha_mat: ShaderMaterial = alpha_border_rect.material
 	alpha_mat.set_shader_parameter("intensity", 1.0 if is_alpha_life else 0.0)
@@ -338,12 +417,105 @@ func _process(delta: float) -> void:
 				if _rizz_next_t <= 0.0:
 					_start_rizz_check()
 
+## Shop Rework (.todo.md) power-up upkeep: consumable timers, Aura Magnet
+## radius/ring, Combo Shield recharge, and pushing all of it out to the
+## visual-only nodes (runner/hud/spawner) that actually render it.
+func _update_power_ups(delta: float) -> void:
+	if _overclock_t > 0.0:
+		_overclock_t = maxf(0.0, _overclock_t - delta)
+	if _golden_touch_t > 0.0:
+		_golden_touch_t = maxf(0.0, _golden_touch_t - delta)
+	if _goy_boost_t > 0.0:
+		_goy_boost_t = maxf(0.0, _goy_boost_t - delta)
+
+	var is_overclock_now: bool = _overclock_t > 0.0
+	if is_overclock_now and not _was_overclock:
+		SFX.play_overclock_loop()
+	elif not is_overclock_now and _was_overclock:
+		SFX.stop_overclock_loop()
+	_was_overclock = is_overclock_now
+	runner.set_overclock(is_overclock_now)
+	hud.set_overclock(is_overclock_now)
+
+	if combo_shield_owned and not _combo_shield_ready:
+		_combo_shield_cd_t -= delta
+		if _combo_shield_cd_t <= 0.0:
+			_combo_shield_ready = true
+			_combo_shield_cd_t = 0.0
+			spawn_toast("SHIELD RECHARGED", Color(0.3, 0.9, 1.0))
+	var shield_cd_ratio: float = 1.0 - clampf(_combo_shield_cd_t / PowerUps.COMBO_SHIELD.cooldown, 0.0, 1.0)
+	runner.set_shield_state(combo_shield_owned, _combo_shield_ready, shield_cd_ratio)
+
+	var magnet_r: float = PowerUps.AURA_MAGNET.tiers[magnet_tier - 1].radius if magnet_tier > 0 else 0.0
+	spawner.magnet_radius = magnet_r
+	runner.set_magnet_radius(magnet_r)
+
+## Ticks every owned Defender companion's cooldown/position and actively
+## spends "projectile"-trigger companions (NPC Goy) the moment they're ready
+## and a target exists - "obstacle"-trigger companions (NPC Bodyguard) are
+## spent reactively from _on_obstacle_hit() instead, see _try_consume_obstacle_defense().
+func _update_defenders(delta: float) -> void:
+	for i in range(Defenders.LIST.size()):
+		var def: Dictionary = Defenders.LIST[i]
+		var arr: Array = _defender_companions.get(def.id, [])
+		var total: int = arr.size()
+		for slot in range(total):
+			var companion: DefenderCompanion = arr[slot]
+			if not is_instance_valid(companion):
+				continue
+			companion.tick(delta, slot, total, i)
+			if def.id == "npc_goy":
+				# Falling Drops "good" reward - a temp +1 tier expressed as an
+				# explicit override cooldown (see DefenderCompanion.set_boost).
+				var boosted_tier: int = clampi(int(defender_tier.get(def.id, 0)) + 1, 1, def.tiers.size())
+				companion.set_boost(_goy_boost_t > 0.0, Defenders.cooldown_for(i, boosted_tier))
+			if companion.trigger == "projectile" and companion.is_ready():
+				if spawner.auto_intercept_one():
+					companion.consume()
+					SFX.play_goy_pew()
+					spawn_burst(companion.global_position, Color(0.3, 0.9, 1.0), 12)
+
+## First ready companion whose Defender matches `trigger` ("obstacle" for
+## NPC Bodyguard right now) - null if nothing's off cooldown.
+func _find_ready_companion(trigger: String) -> DefenderCompanion:
+	for i in range(Defenders.LIST.size()):
+		var def: Dictionary = Defenders.LIST[i]
+		if def.trigger != trigger:
+			continue
+		for companion in _defender_companions.get(def.id, []):
+			if is_instance_valid(companion) and companion.is_ready():
+				return companion
+	return null
+
+## Called from _on_obstacle_hit() before the normal fail penalty - tries an
+## NPC Bodyguard companion first (renewable, meant to be the everyday
+## defense), then the one-time Combo Shield as a backup. Returns true if the
+## hit was fully negated.
+func _try_consume_obstacle_defense() -> bool:
+	var bodyguard: DefenderCompanion = _find_ready_companion("obstacle")
+	if bodyguard != null:
+		bodyguard.consume()
+		SFX.play_shield_pop()
+		spawn_burst(runner.global_position, Color(0.72, 0.31, 1.0), 14)
+		spawn_floating_text("BLOCKED", runner.global_position + Vector2(0, -80), Color(0.72, 0.31, 1.0))
+		return true
+	if combo_shield_owned and _combo_shield_ready:
+		_combo_shield_ready = false
+		_combo_shield_cd_t = PowerUps.COMBO_SHIELD.cooldown
+		SFX.play_shield_pop()
+		screen_shake(10.0, 0.2)
+		spawn_burst(runner.global_position, Color(0.2, 0.85, 1.0), 20)
+		spawn_floating_text("SHIELD POP", runner.global_position + Vector2(0, -80), Color(0.2, 0.85, 1.0))
+		return true
+	return false
+
 func _total_rate() -> float:
 	var rate: float = 0.0
 	for i in range(Generators.LIST.size()):
 		var def: Dictionary = Generators.LIST[i]
 		var count: int = int(owned.get(def.id, 0))
 		rate += count * def.rate
+	rate *= (1.0 + float(grindset_tokens) * GRINDSET_RATE_BONUS)
 	return rate
 
 func _award_aura(amount: float, burst_pos: Vector2, burst_color: Color) -> void:
@@ -394,7 +566,8 @@ func _on_pickup_collected(amount: float) -> void:
 		# Level 8: goal is real pickups told apart from decoy NPCs, not a
 		# generic collected-amount tally.
 		level_counter += 1
-	_award_aura(amount, runner.global_position, Color(1.0, 0.85, 0.1))
+	var final_amount: float = amount * (3.0 if _golden_touch_t > 0.0 else 1.0)
+	_award_aura(final_amount, runner.global_position, Color(1.0, 0.85, 0.1))
 	spawn_floating_text(Phrases.random_combo(), runner.global_position + Vector2(0, -100), Color(1, 0.9, 0.2))
 
 func _on_runner_tapped(screen_pos: Vector2) -> void:
@@ -404,6 +577,8 @@ func _on_runner_tapped(screen_pos: Vector2) -> void:
 		return # handled as a missile intercept (see _on_missile_intercepted), not a tap-bonus
 	if active_boss != null and active_boss.try_tap(screen_pos):
 		return # handled as boss chip damage, not a tap-bonus
+	if spawner.try_tap_drop(screen_pos):
+		return # handled as a Falling Drop resolve (see _on_drop_collected), not a tap-bonus
 	if _rizz_active:
 		_rizz_taps_done += 1
 		spawn_floating_text("%d/%d" % [_rizz_taps_done, _rizz_target_taps], screen_pos + Vector2(0, -50), Color(1.0, 0.5, 0.85))
@@ -463,6 +638,8 @@ func _on_obstacle_hit() -> void:
 		spawn_burst(runner.global_position, Color(1.0, 0.85, 0.2), 14)
 		SFX.play_pickup()
 		return
+	if _try_consume_obstacle_defense():
+		return
 	total_fails += 1
 	combo = 0
 	_aura_gain_paused_t = AURA_GAIN_PAUSE
@@ -492,6 +669,15 @@ func _deactivate_alpha_life() -> void:
 	runner.set_alpha(false)
 	SFX.stop_alpha_loop()
 	Music.set_drop(false)
+
+## Per-level music variants (.todo.md Audio polish round 3) - endless mode
+## and every other level stay on Music's original "default" loop.
+func _music_variant_for_level() -> String:
+	if level_id == "sewer_sprint":
+		return "calm"
+	if level_id == "overdrive" or level_id == "algorithm_boss":
+		return "dnb"
+	return "default"
 
 func _start_level() -> void:
 	level_active = true
@@ -605,11 +791,18 @@ func _end_level(won: bool) -> void:
 				)
 			screen_shake(42.0, 0.6)
 			spawn_slam(Phrases.random_victory(), Color(1, 1, 1))
+			SFX.play_anime_wow()
 		result_card.show_result(true, level_def.name, level_def.get("badge_label", "CLEARED"), level_def.resource_color)
 	else:
 		screen_shake(22.0, 0.3)
 		flash_screen(Color(1.0, 0.2, 0.2, 0.4), 0.3)
 		SFX.play_level_fail()
+		if level_elapsed <= 8.0:
+			# Lost almost immediately, essentially zero progress made - the
+			# rare "you REALLY failed" sting, not the common one below.
+			SFX.play_coffin_dance()
+		else:
+			SFX.play_defeat_stab()
 		result_card.show_result(false, level_def.name, "TRY AGAIN", Color(1.0, 0.3, 0.3))
 
 	_save()
@@ -626,6 +819,7 @@ func _spawn_boss() -> void:
 	if level_background:
 		level_background.pulse()
 	spawn_toast("BOSS INCOMING", Color(1.0, 0.3, 0.3))
+	SFX.play_bass_rumble()
 	screen_shake(10.0, 0.2)
 
 func _on_boss_defeated() -> void:
@@ -659,7 +853,7 @@ func _end_rizz_check(success: bool) -> void:
 		# Mini-fail: a light flash only, no stat penalty at all (item 4's
 		# "never lose points" philosophy) - just a beat missed, not a hit.
 		flash_screen(Color(1.0, 0.3, 0.3, 0.3), 0.2)
-		SFX.play_bruh()
+		SFX.play_sad_violin()
 	_rizz_next_t = randf_range(level_def.rizz_interval_min, level_def.rizz_interval_max)
 
 func _spawn_thief() -> void:
@@ -684,6 +878,70 @@ func _on_pickup_stolen(world_pos: Vector2) -> void:
 		return
 	spawn_floating_text("STOLEN!", world_pos + Vector2(0, -20), Color(0.4, 0.85, 0.5))
 	SFX.play_stinky()
+
+## Falling Drops (.todo.md) - tapped in time, good or stinky. Missing a good
+## drop is handled in _on_drop_landed() as a no-op (never lose points);
+## missing a stinky one there is the actual threat.
+func _on_drop_collected(kind: int, world_pos: Vector2) -> void:
+	if level_id != "" and not level_active:
+		return
+	if kind == FallingDrop.Kind.GOOD:
+		_apply_good_drop(world_pos)
+	else:
+		SFX.play_stinky()
+		spawn_floating_text("PHEW", world_pos + Vector2(0, -20), Color(0.6, 1.0, 0.6))
+		spawn_burst(world_pos, Color(0.45, 0.35, 0.15), 10)
+
+func _on_drop_landed(kind: int, world_pos: Vector2) -> void:
+	if level_id != "" and not level_active:
+		return
+	if kind == FallingDrop.Kind.GOOD:
+		# No penalty (never lose points) - just a comedic "aww" beat, distinct
+		# from a real fail, for leaving a free reward on the table.
+		SFX.play_sad_trombone()
+		spawn_floating_text("AWW", world_pos + Vector2(0, -20), Color(0.6, 0.9, 0.6))
+		return
+	SFX.play_stinky()
+	flash_screen(Color(0.3, 0.5, 0.2, 0.25), 0.2)
+	spawn_toast("STINKY LANDED", Color(0.55, 0.75, 0.35))
+	_disable_random_defender(10.0)
+
+## Free activation of a random consumable Power-up, or a temporary +1 NPC Goy
+## tier if any are owned - always lands on something so a good drop never
+## whiffs, even with an empty shop.
+func _apply_good_drop(world_pos: Vector2) -> void:
+	SFX.play_drop_good()
+	spawn_burst(world_pos, Color(0.5, 1.0, 0.6), 20)
+	spawn_floating_text("+GOOD DROP", world_pos + Vector2(0, -20), Color(0.5, 1.0, 0.6))
+
+	var has_goy: bool = int(owned_defenders.get("npc_goy", 0)) > 0
+	if has_goy and randf() < 0.5:
+		_goy_boost_t = 30.0
+		spawn_toast("GOOD DROP: NPC GOY +1 TIER (30s)", Color(0.5, 1.0, 0.6))
+	elif randf() < 0.5:
+		_overclock_t = maxf(_overclock_t, PowerUps.OVERCLOCK_SHIFT.duration)
+		spawn_toast("GOOD DROP: FREE OVERCLOCK SHIFT", Color(0.5, 1.0, 0.6))
+	else:
+		_golden_touch_t = maxf(_golden_touch_t, PowerUps.GOLDEN_TOUCH.duration)
+		spawn_toast("GOOD DROP: FREE GOLDEN TOUCH", Color(0.5, 1.0, 0.6))
+
+## Falling Drops "stinky" landing - picks one random ready companion across
+## every owned Defender (not species-wide) and freezes it.
+func _disable_random_defender(duration: float) -> void:
+	var candidates: Array = []
+	for arr in _defender_companions.values():
+		for c in arr:
+			if is_instance_valid(c) and not c.disabled:
+				candidates.append(c)
+	if candidates.is_empty():
+		return
+	var chosen: DefenderCompanion = candidates[randi() % candidates.size()]
+	chosen.set_disabled(true)
+	var t := get_tree().create_timer(duration)
+	t.timeout.connect(func():
+		if is_instance_valid(chosen):
+			chosen.set_disabled(false)
+	)
 
 func _update_pattern_tracking(delta: float) -> void:
 	if not _pattern_active:
@@ -844,6 +1102,167 @@ func buy_generator(index: int) -> void:
 	SFX.play_buy()
 	spawn_toast(def.name + " HIRED", Color(0.4, 1.0, 0.5))
 
+## Shop Rework (.todo.md) - Defenders. Buying the first copy of a Defender
+## both deploys it and grants Tier 1 in the same purchase (see
+## Defenders.count_cost_for's doc comment for why the costs line up).
+func can_afford_defender_count(index: int) -> bool:
+	var def: Dictionary = Defenders.LIST[index]
+	var count: int = int(owned_defenders.get(def.id, 0))
+	return aura >= Defenders.count_cost_for(index, count)
+
+func buy_defender(index: int) -> void:
+	var def: Dictionary = Defenders.LIST[index]
+	var count: int = int(owned_defenders.get(def.id, 0))
+	var cost: float = Defenders.count_cost_for(index, count)
+	if aura < cost:
+		return
+	aura -= cost
+	owned_defenders[def.id] = count + 1
+	if int(defender_tier.get(def.id, 0)) == 0:
+		defender_tier[def.id] = 1
+	_spawn_defender_companion(index)
+	shop.refresh()
+	SFX.play_buy()
+	spawn_toast(def.name + " DEPLOYED", Color(0.4, 1.0, 0.5))
+
+func can_afford_defender_tier(index: int) -> bool:
+	var def: Dictionary = Defenders.LIST[index]
+	var tier: int = int(defender_tier.get(def.id, 0))
+	if tier <= 0 or tier >= def.tiers.size():
+		return false
+	return aura >= Defenders.tier_cost_for(index, tier)
+
+func buy_defender_tier(index: int) -> void:
+	if not can_afford_defender_tier(index):
+		return
+	var def: Dictionary = Defenders.LIST[index]
+	var tier: int = int(defender_tier.get(def.id, 0))
+	aura -= Defenders.tier_cost_for(index, tier)
+	defender_tier[def.id] = tier + 1
+	var cooldown: float = Defenders.cooldown_for(index, tier + 1)
+	for companion in _defender_companions.get(def.id, []):
+		if is_instance_valid(companion):
+			companion.set_tier(cooldown)
+	shop.refresh()
+	SFX.play_buy()
+	spawn_toast(def.name + " UPGRADED", Color(0.4, 1.0, 0.5))
+
+func _spawn_defender_companion(index: int) -> void:
+	var def: Dictionary = Defenders.LIST[index]
+	if not _defender_companions.has(def.id):
+		_defender_companions[def.id] = []
+	var arr: Array = _defender_companions[def.id]
+	var companion := DefenderCompanion.new()
+	world.add_child(companion)
+	var tier: int = int(defender_tier.get(def.id, 1))
+	companion.setup(def, runner, Defenders.cooldown_for(index, tier))
+	arr.append(companion)
+
+## Shop Rework - Aura Power-ups.
+func can_afford_magnet() -> bool:
+	if magnet_tier >= PowerUps.AURA_MAGNET.tiers.size():
+		return false
+	return aura >= PowerUps.AURA_MAGNET.tiers[magnet_tier].cost
+
+func buy_magnet_tier() -> void:
+	if not can_afford_magnet():
+		return
+	aura -= PowerUps.AURA_MAGNET.tiers[magnet_tier].cost
+	magnet_tier += 1
+	shop.refresh()
+	SFX.play_buy()
+	spawn_toast("AURA MAGNET " + ("ACTIVE" if magnet_tier == 1 else "UPGRADED"), Color(0.4, 1.0, 0.5))
+
+func can_afford_combo_shield() -> bool:
+	return not combo_shield_owned and aura >= PowerUps.COMBO_SHIELD.cost
+
+func buy_combo_shield() -> void:
+	if not can_afford_combo_shield():
+		return
+	aura -= PowerUps.COMBO_SHIELD.cost
+	combo_shield_owned = true
+	_combo_shield_ready = true
+	shop.refresh()
+	SFX.play_buy()
+	spawn_toast("COMBO SHIELD ACTIVE", Color(0.4, 1.0, 0.5))
+
+func can_afford_consumable(id: String) -> bool:
+	var def: Dictionary = PowerUps.OVERCLOCK_SHIFT if id == "overclock_shift" else PowerUps.GOLDEN_TOUCH
+	return aura >= def.cost
+
+## Re-buyable - activating again while already active just refreshes the timer.
+func activate_consumable(id: String) -> void:
+	if not can_afford_consumable(id):
+		return
+	var def: Dictionary = PowerUps.OVERCLOCK_SHIFT if id == "overclock_shift" else PowerUps.GOLDEN_TOUCH
+	aura -= def.cost
+	if id == "overclock_shift":
+		_overclock_t = def.duration
+		spawn_toast("OVERCLOCK SHIFT ACTIVATED", Color(1.0, 0.6, 0.15))
+	else:
+		_golden_touch_t = def.duration
+		spawn_toast("GOLDEN TOUCH ACTIVATED", Color(1.0, 0.85, 0.15))
+	shop.refresh()
+	SFX.play_buy()
+
+func get_consumable_remaining(id: String) -> float:
+	if id == "overclock_shift":
+		return _overclock_t
+	if id == "golden_touch":
+		return _golden_touch_t
+	return 0.0
+
+func combo_shield_status_ready() -> bool:
+	return _combo_shield_ready
+
+## "Sigma Grindset Reset" - how many Grindset Tokens a reset would grant
+## right now, based on lifetime total_collected this session.
+func pending_grindset_tokens() -> int:
+	return int(total_collected / GRINDSET_TOKENS_PER)
+
+func can_prestige() -> bool:
+	return pending_grindset_tokens() > 0
+
+## Resets every session-only stat back to its declared default in exchange
+## for permanent Grindset Tokens - the same currency the trimmed save blob
+## (_save()/_load() below) now persists across relaunches alongside
+## cleared_levels. No confirmation dialog (project hard rule against
+## blocking popups); can_prestige() already gates the button so this never
+## fires on a zero-token reset.
+func prestige_reset() -> void:
+	var earned: int = pending_grindset_tokens()
+	if earned <= 0:
+		return
+	grindset_tokens += earned
+
+	aura = 0.0
+	total_collected = 0.0
+	total_fails = 0.0
+	combo = 0
+	best_combo = 0
+	owned.clear()
+	unlocked_achievements.clear()
+	owned_defenders.clear()
+	defender_tier.clear()
+	magnet_tier = 0
+	combo_shield_owned = false
+	_combo_shield_ready = true
+	_combo_shield_cd_t = 0.0
+	_overclock_t = 0.0
+	_golden_touch_t = 0.0
+	_goy_boost_t = 0.0
+	for arr in _defender_companions.values():
+		for companion in arr:
+			if is_instance_valid(companion):
+				companion.queue_free()
+	_defender_companions.clear()
+
+	shop.refresh()
+	SFX.play_achievement()
+	spawn_slam("GRINDSET RESET", Color(1.0, 0.75, 0.2))
+	spawn_toast("+%d GRINDSET TOKEN%s (now %d)" % [earned, "" if earned == 1 else "S", grindset_tokens], Color(1.0, 0.75, 0.2))
+	_save()
+
 func _check_achievements() -> void:
 	var owned_total: int = 0
 	for key in owned.keys():
@@ -871,26 +1290,22 @@ func _start_autosave() -> void:
 	timer.timeout.connect(_save)
 	timer.start()
 
+## Session-only progress (.todo.md Core UX) - the only things that survive
+## quitting and relaunching are which levels have been cleared and banked
+## Grindset Tokens. Aura, combo, every owned Generator/Defender/Power-up,
+## and unlocked achievements all come back at zero every time the game
+## (re)starts - they're already declared at their correct zero/empty
+## defaults above, so there's nothing else to reset here.
 func _save() -> void:
 	SaveSystem.save({
-		"aura": aura,
-		"total_collected": total_collected,
-		"total_fails": total_fails,
-		"best_combo": best_combo,
-		"owned": owned,
-		"unlocked_achievements": unlocked_achievements,
 		"cleared_levels": cleared_levels,
+		"grindset_tokens": grindset_tokens,
 	})
 
 func _load() -> void:
 	var data: Dictionary = SaveSystem.load_data()
 	if data.is_empty():
 		return
-	aura = data.get("aura", 0.0)
-	total_collected = data.get("total_collected", 0.0)
-	total_fails = data.get("total_fails", 0.0)
-	best_combo = int(data.get("best_combo", 0))
-	owned = data.get("owned", {})
-	unlocked_achievements = data.get("unlocked_achievements", {})
 	cleared_levels = data.get("cleared_levels", {})
+	grindset_tokens = int(data.get("grindset_tokens", 0))
 	shop.refresh()
