@@ -10,6 +10,12 @@ var _no_gains_label: Label
 var _alpha_label: Label
 var _alpha_bar_bg: ColorRect
 var _alpha_bar_fill: ColorRect
+var _level_name_label: Label
+var _level_resource_label: Label
+var _level_goal_label: Label
+var _boss_bar_bg: ColorRect
+var _boss_bar_fill: ColorRect
+var _boss_label: Label
 var _last_combo: int = -1
 var _last_paused: bool = false
 var _last_alpha_active: bool = false
@@ -73,6 +79,57 @@ func _ready() -> void:
 	_alpha_bar_fill.size = Vector2(0, 10)
 	control.add_child(_alpha_bar_fill)
 
+	var level_center: float = vp_size.x / 2.0
+
+	_level_name_label = Label.new()
+	_level_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_level_name_label.add_theme_font_size_override("font_size", 18)
+	_level_name_label.position = Vector2(level_center - 220, 14)
+	_level_name_label.size = Vector2(440, 24)
+	_level_name_label.visible = false
+	control.add_child(_level_name_label)
+
+	_level_resource_label = Label.new()
+	_level_resource_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_level_resource_label.add_theme_font_size_override("font_size", 15)
+	_level_resource_label.add_theme_color_override("font_color", Color(0.9, 0.9, 0.95))
+	_level_resource_label.position = Vector2(level_center - 220, 38)
+	_level_resource_label.size = Vector2(440, 20)
+	_level_resource_label.visible = false
+	control.add_child(_level_resource_label)
+
+	_level_goal_label = Label.new()
+	_level_goal_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_level_goal_label.add_theme_font_size_override("font_size", 14)
+	_level_goal_label.add_theme_color_override("font_color", Color(0.8, 0.85, 0.9))
+	_level_goal_label.position = Vector2(level_center - 220, 58)
+	_level_goal_label.size = Vector2(440, 20)
+	_level_goal_label.visible = false
+	control.add_child(_level_goal_label)
+
+	_boss_label = Label.new()
+	_boss_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_boss_label.add_theme_font_size_override("font_size", 14)
+	_boss_label.add_theme_color_override("font_color", Color(1.0, 0.4, 0.4))
+	_boss_label.position = Vector2(level_center - 160, 82)
+	_boss_label.size = Vector2(320, 18)
+	_boss_label.visible = false
+	control.add_child(_boss_label)
+
+	_boss_bar_bg = ColorRect.new()
+	_boss_bar_bg.color = Color(1, 1, 1, 0.15)
+	_boss_bar_bg.position = Vector2(level_center - 160, 100)
+	_boss_bar_bg.size = Vector2(320, 12)
+	_boss_bar_bg.visible = false
+	control.add_child(_boss_bar_bg)
+
+	_boss_bar_fill = ColorRect.new()
+	_boss_bar_fill.color = Color(1.0, 0.3, 0.3)
+	_boss_bar_fill.position = Vector2(level_center - 160, 100)
+	_boss_bar_fill.size = Vector2(320, 12)
+	_boss_bar_fill.visible = false
+	control.add_child(_boss_bar_fill)
+
 func update_state(aura: float, combo: int, best_combo: int, distance: int, fails: int, idle_rate: float, gains_paused: bool = false) -> void:
 	_aura_label.text = "AURA: %d" % int(aura)
 	_aura_label.modulate = Color(1, 1, 1, 0.5) if gains_paused else Color(1, 1, 1, 1)
@@ -113,6 +170,27 @@ func update_alpha(meter: float, active: bool, time_left: float, duration: float)
 		_alpha_bar_fill.color = Color(0.55, 0.85, 1.0)
 		_alpha_bar_fill.size.x = ALPHA_BAR_WIDTH * clampf(meter, 0.0, 1.0)
 	_last_alpha_active = active
+
+func update_level(level_name: String, resource_name: String, resource_value: float, resource_color: Color, goal_text: String) -> void:
+	_level_name_label.visible = true
+	_level_name_label.text = level_name.to_upper()
+	_level_name_label.add_theme_color_override("font_color", resource_color)
+	_level_resource_label.visible = true
+	_level_resource_label.text = "%s: %d" % [resource_name, int(resource_value)]
+	_level_goal_label.visible = true
+	_level_goal_label.text = goal_text
+
+## boss_hp/boss_max_hp <= 0 hides the bar - only shown while a BossEntity is
+## actively in its vulnerable phase (see boss_entity.gd).
+func update_boss(visible_now: bool, boss_hp: float, boss_max_hp: float) -> void:
+	_boss_label.visible = visible_now
+	_boss_bar_bg.visible = visible_now
+	_boss_bar_fill.visible = visible_now
+	if not visible_now or boss_max_hp <= 0.0:
+		return
+	var ratio: float = clampf(boss_hp / boss_max_hp, 0.0, 1.0)
+	_boss_label.text = "BOSS HP"
+	_boss_bar_fill.size.x = 320.0 * ratio
 
 func _combo_color(combo: int) -> Color:
 	# White -> yellow -> hot pink as combo climbs, so the counter itself

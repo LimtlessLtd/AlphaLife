@@ -5,6 +5,10 @@ extends RunnerEntity
 ## the visual + data holder.
 var amount: float = 1.0
 var trail_length: float = 0.0 # > 0 when part of a coin stream (spawner.gd)
+# Level Mode reskin (level_defs.gd resource_color) - each level's themed
+# currency reuses this same coin shape tinted differently rather than 12
+# bespoke icons; white/opaque is a no-op tint so endless mode is unchanged.
+var tint: Color = Color(1, 1, 1, 1)
 
 func _ready() -> void:
 	if trail_length > 0.0:
@@ -13,7 +17,7 @@ func _ready() -> void:
 		var trail := ColorRect.new()
 		trail.size = Vector2(5, trail_length)
 		trail.position = Vector2(-2.5, -trail_length)
-		trail.color = Color(1.0, 0.9, 0.3, 0.3)
+		trail.color = Color(tint, 0.3)
 		trail.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		trail.z_index = -1
 		add_child(trail)
@@ -21,6 +25,7 @@ func _ready() -> void:
 	var shape := Sprite2D.new()
 	shape.texture = load("res://assets/sprites/pickup_aura.svg")
 	shape.centered = true
+	shape.modulate = tint
 	add_child(shape)
 
 	# Breathing pulse so pickups read as "grab me" rather than sitting flat.

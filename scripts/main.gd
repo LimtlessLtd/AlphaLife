@@ -36,6 +36,28 @@ var alpha_meter: float = 0.0
 var _alpha_life_t: float = 0.0
 var _base_run_speed: float = RUN_SPEED_START
 
+# Level Mode (see .todo.md "NEXT PROJECT: Level Mode"). level_id == "" is
+# endless mode - every branch below is gated on that so endless play is
+# byte-for-byte the same as before Level Mode existed.
+var level_id: String = ""
+var level_def: Dictionary = {}
+var level_active: bool = true
+var level_elapsed: float = 0.0
+var level_resource: float = 0.0 # this level's own themed currency, paid into
+	# real `aura` on _end_level() - "shared Aura economy stays as the
+	# meta-currency levels pay into afterward" per the design doc.
+var level_counter: float = 0.0 # generic goal-progress counter (rizz checks,
+	# golems popped, patterns hit, real pickups told apart from decoys...)
+var level_fails: int = 0
+var level_pickups_spawned: int = 0
+var level_pickups_collected: int = 0
+var cleared_levels: Dictionary = {} # level id -> true
+
+var level_background: LevelBackground
+var result_card: LevelResultCard
+var active_boss: BossEntity = null
+var _boss_intermission_t: float = 0.0
+
 var _time_since_last_pickup: float = 0.0
 var _shake_time: float = 0.0
 var _shake_strength: float = 0.0
@@ -58,10 +80,15 @@ var alpha_border_rect: ColorRect
 
 func _ready() -> void:
 	randomize()
+	level_id = GameState.pending_level_id
+	GameState.pending_level_id = ""
+	level_def = LevelDefs.get_def(level_id) if level_id != "" else {}
 	_build_scene()
 	_load()
 	_connect_signals()
 	_start_autosave()
+	if level_id != "":
+		_start_level()
 
 func _build_scene() -> void:
 	var vp_size: Vector2 = get_viewport().get_visible_rect().size
@@ -80,6 +107,11 @@ func _build_scene() -> void:
 	var center_x: float = vp_size.x / 2.0
 	var lane_xs: Array = [center_x - 180.0, center_x, center_x + 180.0]
 	var base_y: float = vp_size.y - 160.0
+
+	if level_id != "":
+		level_background = LevelBackground.new()
+		world.add_child(level_background)
+		level_background.setup(level_def.background_theme, vp_size)
 
 	lane_track = LaneTrack.new()
 	world.add_child(lane_track)
@@ -103,7 +135,7 @@ func _build_scene() -> void:
 
 	spawner = Spawner.new()
 	world.add_child(spawner)
-	spawner.setup(lane_xs, base_y, runner)
+	spawner.setup(lane_xs, base_y, runner, level_def)
 
 	hud = Hud.new()
 	add_child(hud)
@@ -117,6 +149,11 @@ func _build_scene() -> void:
 
 	slam = BigSlam.new()
 	add_child(slam)
+
+	if level_id != "":
+		result_card = LevelResultCard.new()
+		add_child(result_card)
+		result_card.continue_pressed.connect(_on_result_continue)
 
 	flash_layer = CanvasLayer.new()
 	flash_layer.layer = 50
@@ -138,16 +175,24 @@ func _build_scene() -> void:
 
 func _connect_signals() -> void:
 	spawner.pickup_collected.connect(_on_pickup_collected)
+	spawner.pickup_spawned.connect(_on_pickup_spawned)
 	spawner.obstacle_hit.connect(_on_obstacle_hit)
+	spawner.missile_intercepted.connect(_on_missile_intercepted)
+	spawner.missile_missed.connect(_on_missile_missed)
 	runner.tapped.connect(_on_runner_tapped)
 
 func _process(delta: float) -> void:
+	if level_id != "" and not level_active:
+		return # level over - freeze the world so the result card reads clearly
+
 	_base_run_speed = clampf(_base_run_speed + RUN_SPEED_RAMP * delta, RUN_SPEED_START, RUN_SPEED_MAX)
 	run_speed = _base_run_speed * (ALPHA_SPEED_MULT if is_alpha_life else 1.0)
 	distance += run_speed * delta
 	spawner.run_speed = run_speed
 	lane_track.run_speed = run_speed
 	runner.run_speed = run_speed
+	if level_background:
+		level_background.run_speed = run_speed
 
 	if is_alpha_life:
 		_alpha_life_t -= delta
@@ -183,6 +228,20 @@ func _process(delta: float) -> void:
 	hud.update_alpha(alpha_meter, is_alpha_life, maxf(_alpha_life_t, 0.0), ALPHA_LIFE_DURATION)
 	_check_achievements()
 
+	if level_id != "":
+		level_elapsed += delta
+		hud.update_level(level_def.name, level_def.resource_name, level_resource, level_def.resource_color, _level_goal_text())
+		_check_level_progress()
+
+		if level_active and level_def.goal_type == "boss":
+			if active_boss == null:
+				_boss_intermission_t += delta
+				var wait: float = 2.0 if level_counter == 0 else level_def.get("boss_interval", 15.0)
+				if _boss_intermission_t >= wait:
+					_boss_intermission_t = 0.0
+					_spawn_boss()
+			hud.update_boss(active_boss != null, active_boss.hp if active_boss else 0.0, active_boss.max_hp if active_boss else 0.0)
+
 func _total_rate() -> float:
 	var rate: float = 0.0
 	for i in range(Generators.LIST.size()):
@@ -192,7 +251,10 @@ func _total_rate() -> float:
 	return rate
 
 func _award_aura(amount: float, burst_pos: Vector2, burst_color: Color) -> void:
-	aura += amount
+	if level_id != "":
+		level_resource += amount
+	else:
+		aura += amount
 	total_collected += amount
 	combo += 1
 	_time_since_last_pickup = 0.0
@@ -220,11 +282,24 @@ func _award_aura(amount: float, burst_pos: Vector2, burst_color: Color) -> void:
 		# keeps the screen busy without escalating to full slam treatment.
 		spawn_toast("%d IN A ROW" % combo, Color(0.6, 1.0, 0.75))
 
+func _on_pickup_spawned() -> void:
+	if level_id != "":
+		level_pickups_spawned += 1
+
 func _on_pickup_collected(amount: float) -> void:
+	if level_id != "" and not level_active:
+		return
+	level_pickups_collected += 1
 	_award_aura(amount, runner.global_position, Color(1.0, 0.85, 0.1))
 	spawn_floating_text(Phrases.random_combo(), runner.global_position + Vector2(0, -100), Color(1, 0.9, 0.2))
 
 func _on_runner_tapped(screen_pos: Vector2) -> void:
+	if level_id != "" and not level_active:
+		return
+	if spawner.try_intercept_missile(screen_pos):
+		return # handled as a missile intercept (see _on_missile_intercepted), not a tap-bonus
+	if active_boss != null and active_boss.try_tap(screen_pos):
+		return # handled as boss chip damage, not a tap-bonus
 	# The literal "cookie clicker" action - tap/click the runner directly for
 	# a small bonus, on top of (not instead of) lane pickups. Shares the same
 	# combo/milestone escalation so rapid tapping between dodges is a real
@@ -232,7 +307,35 @@ func _on_runner_tapped(screen_pos: Vector2) -> void:
 	_award_aura(TAP_BONUS, screen_pos, Color(1.0, 0.65, 0.95))
 	spawn_floating_text("+TAP", screen_pos + Vector2(0, -30), Color(1.0, 0.65, 0.95))
 
+func _on_missile_intercepted(world_pos: Vector2, resource_color: Color) -> void:
+	SFX.play_intercept()
+	spawn_burst(world_pos, resource_color, 16)
+	spawn_floating_text("+INTERCEPT", world_pos + Vector2(0, -30), resource_color)
+	_award_aura(1.5, world_pos, resource_color)
+
+func _on_missile_missed() -> void:
+	if level_id != "" and not level_active:
+		return
+	if is_alpha_life:
+		spawn_burst(runner.global_position, Color(1.0, 0.85, 0.2), 10)
+		SFX.play_pickup()
+		return
+	total_fails += 1
+	combo = 0
+	_aura_gain_paused_t = AURA_GAIN_PAUSE
+	FailFeedback.trigger(self)
+	# A missed missile was an active threat with a direct chance to stop it,
+	# not a passive dodge miss - harder shake than a normal obstacle hit.
+	screen_shake(34.0, 0.4)
+	if level_id != "":
+		level_fails += 1
+		var fail_limit: int = level_def.get("fail_limit", -1)
+		if fail_limit >= 0 and level_fails > fail_limit:
+			_end_level(false)
+
 func _on_obstacle_hit() -> void:
+	if level_id != "" and not level_active:
+		return
 	if is_alpha_life:
 		# Phased through - Alpha Life takes no fail penalty at all, just a
 		# small "nothing can touch me" sting instead of the usual buzzer.
@@ -243,6 +346,12 @@ func _on_obstacle_hit() -> void:
 	combo = 0
 	_aura_gain_paused_t = AURA_GAIN_PAUSE
 	FailFeedback.trigger(self)
+
+	if level_id != "":
+		level_fails += 1
+		var fail_limit: int = level_def.get("fail_limit", -1)
+		if fail_limit >= 0 and level_fails > fail_limit:
+			_end_level(false)
 
 func _activate_alpha_life() -> void:
 	is_alpha_life = true
@@ -260,6 +369,120 @@ func _deactivate_alpha_life() -> void:
 	_alpha_life_t = 0.0
 	runner.set_alpha(false)
 	SFX.stop_alpha_loop()
+
+func _start_level() -> void:
+	level_active = true
+	level_elapsed = 0.0
+	level_resource = 0.0
+	level_counter = 0.0
+	level_fails = 0
+	level_pickups_spawned = 0
+	level_pickups_collected = 0
+	spawn_toast(level_def.name.to_upper(), level_def.resource_color)
+
+func _check_level_progress() -> void:
+	var duration: float = level_def.get("duration", 60.0)
+	match level_def.goal_type:
+		"survive":
+			if level_elapsed >= level_def.goal_value:
+				_end_level(true)
+		"distance":
+			if distance >= level_def.goal_value:
+				_end_level(true)
+			elif level_elapsed >= duration:
+				_end_level(false)
+		"count", "boss":
+			if level_counter >= level_def.goal_value:
+				_end_level(true)
+			elif level_elapsed >= duration:
+				_end_level(false)
+		"retain_ratio":
+			if level_elapsed >= duration:
+				var ratio: float = 1.0 if level_pickups_spawned == 0 else float(level_pickups_collected) / float(level_pickups_spawned)
+				_end_level(ratio >= level_def.goal_value)
+
+func _level_goal_text() -> String:
+	var duration: float = level_def.get("duration", 60.0)
+	var time_left: int = int(maxf(duration - level_elapsed, 0.0))
+	match level_def.goal_type:
+		"survive":
+			return "SURVIVE: %ds left" % int(maxf(level_def.goal_value - level_elapsed, 0.0))
+		"distance":
+			var fail_limit: int = level_def.get("fail_limit", -1)
+			var fail_text: String = "  fails %d/%d" % [level_fails, fail_limit] if fail_limit >= 0 else ""
+			return "%dm / %dm%s  (%ds left)" % [int(distance), int(level_def.goal_value), fail_text, time_left]
+		"count":
+			return "%d / %d  (%ds left)" % [int(level_counter), int(level_def.goal_value), time_left]
+		"boss":
+			return "%d / %d DEFEATED  (%ds left)" % [int(level_counter), int(level_def.goal_value), time_left]
+		"retain_ratio":
+			var ratio: float = 1.0 if level_pickups_spawned == 0 else float(level_pickups_collected) / float(level_pickups_spawned)
+			return "RETAINING %d%% (need %d%%)  (%ds left)" % [int(ratio * 100.0), int(level_def.goal_value * 100.0), time_left]
+	return ""
+
+func _end_level(won: bool) -> void:
+	if not level_active:
+		return
+	level_active = false
+	aura += level_resource
+	spawner.stop_and_clear()
+	lane_track.set_process(false)
+	if level_background:
+		level_background.set_process(false)
+	if active_boss != null:
+		active_boss.queue_free()
+		active_boss = null
+
+	if won:
+		if not cleared_levels.get(level_id, false):
+			cleared_levels[level_id] = true
+		var ach_id: String = level_def.get("achievement_id", "")
+		if ach_id != "" and not unlocked_achievements.get(ach_id, false):
+			unlocked_achievements[ach_id] = true
+			SFX.play_achievement()
+			spawn_toast("ACHIEVEMENT: " + Achievements.get_level_desc(ach_id), Color(0.6, 0.8, 1.0))
+		screen_shake(30.0, 0.4)
+		flash_screen(Color(level_def.resource_color, 0.4), 0.3)
+		spawn_burst(runner.global_position, level_def.resource_color, 40)
+		SFX.play_level_clear()
+		result_card.show_result(true, level_def.name, level_def.get("badge_label", "CLEARED"), level_def.resource_color)
+	else:
+		screen_shake(22.0, 0.3)
+		flash_screen(Color(1.0, 0.2, 0.2, 0.4), 0.3)
+		SFX.play_level_fail()
+		result_card.show_result(false, level_def.name, "TRY AGAIN", Color(1.0, 0.3, 0.3))
+
+	_save()
+
+func _on_result_continue() -> void:
+	get_tree().change_scene_to_file("res://scenes/LevelSelect.tscn")
+
+func _spawn_boss() -> void:
+	active_boss = BossEntity.new()
+	world.add_child(active_boss)
+	active_boss.setup(spawner.lane_xs, spawner, self, level_def.boss_sprite, level_def.get("boss_hp", 20.0), level_def.get("boss_flood_lanes", false))
+	active_boss.defeated.connect(_on_boss_defeated)
+	active_boss.attack_connected.connect(_on_boss_attack_connected)
+	if level_background:
+		level_background.pulse()
+	spawn_toast("BOSS INCOMING", Color(1.0, 0.3, 0.3))
+	screen_shake(10.0, 0.2)
+
+func _on_boss_defeated() -> void:
+	level_counter += 1
+	active_boss = null
+	level_resource += 5.0
+	SFX.play_boss_down()
+	screen_shake(28.0, 0.35)
+	flash_screen(Color(1.0, 0.6, 0.2, 0.4), 0.3)
+	spawn_burst(runner.global_position, level_def.resource_color, 30)
+	spawn_slam("BOSS DOWN", Color(1.0, 0.6, 0.2))
+	if level_background:
+		level_background.pulse()
+
+func _on_boss_attack_connected() -> void:
+	active_boss = null
+	_end_level(false)
 
 func screen_shake(strength: float, duration: float) -> void:
 	_shake_strength = strength
@@ -359,6 +582,7 @@ func _save() -> void:
 		"best_combo": best_combo,
 		"owned": owned,
 		"unlocked_achievements": unlocked_achievements,
+		"cleared_levels": cleared_levels,
 	})
 
 func _load() -> void:
@@ -371,4 +595,5 @@ func _load() -> void:
 	best_combo = int(data.get("best_combo", 0))
 	owned = data.get("owned", {})
 	unlocked_achievements = data.get("unlocked_achievements", {})
+	cleared_levels = data.get("cleared_levels", {})
 	shop.refresh()

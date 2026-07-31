@@ -6,6 +6,11 @@ extends RunnerEntity
 enum Kind { LOW, HIGH }
 
 var kind: int = Kind.LOW
+# Level Mode reskins (level_defs.gd enemy_low/enemy_high) - defaults match
+# endless mode's original shared obstacle shapes exactly, so leaving these
+# unset changes nothing.
+var sprite_low: String = "res://assets/sprites/obstacle_low.svg"
+var sprite_high: String = "res://assets/sprites/obstacle_high.svg"
 
 var _shape: Sprite2D
 var _pulse_tween: Tween
@@ -15,11 +20,11 @@ func _ready() -> void:
 	_shape.centered = false
 	var label_y: float
 	if kind == Kind.LOW:
-		_shape.texture = load("res://assets/sprites/obstacle_low.svg")
+		_shape.texture = load(sprite_low)
 		_shape.position = Vector2(-35, 0)
 		label_y = -16
 	else:
-		_shape.texture = load("res://assets/sprites/obstacle_high.svg")
+		_shape.texture = load(sprite_high)
 		_shape.position = Vector2(-35, -80)
 		label_y = -96
 	add_child(_shape)

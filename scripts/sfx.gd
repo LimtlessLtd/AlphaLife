@@ -130,6 +130,20 @@ static func play_intercept() -> void:
 		[1400.0, 2000.0, 0.08, "sine", 0.45],
 	])
 
+static func play_level_clear() -> void:
+	_play("level_clear", [
+		[523.0, 523.0, 0.09, "sine", 0.42],
+		[659.0, 659.0, 0.09, "sine", 0.44],
+		[784.0, 784.0, 0.09, "sine", 0.46],
+		[1046.0, 1046.0, 0.28, "sine", 0.55],
+	])
+
+static func play_level_fail() -> void:
+	_play("level_fail", [
+		[300.0, 220.0, 0.14, "square", 0.4],
+		[220.0, 120.0, 0.22, "saw", 0.5],
+	])
+
 static func play_boss_down() -> void:
 	_play("boss_down", [
 		[220.0, 220.0, 0.1, "square", 0.4],

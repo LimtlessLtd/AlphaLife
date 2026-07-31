@@ -40,6 +40,7 @@ func _ready() -> void:
 	_build_floaters()
 	_build_title()
 	_build_marquee()
+	_build_levels_button()
 
 func _build_background() -> void:
 	var bg := ColorRect.new()
@@ -125,6 +126,29 @@ func _build_marquee() -> void:
 	_marquee_label.position = Vector2(_vp_size.x, _vp_size.y - 56)
 	add_child(_marquee_label)
 	_marquee_width = maxf(_marquee_label.get_minimum_size().x, _vp_size.x)
+
+func _build_levels_button() -> void:
+	# A real Button (mouse_filter STOP) so a tap here is consumed by the
+	# button's own gui_input and never reaches _unhandled_input below -
+	# same reason shop_overlay.gd's toggle doesn't also trigger a tap bonus.
+	var button := Button.new()
+	button.text = "LEVELS"
+	button.size = Vector2(170, 52)
+	button.position = Vector2(_vp_size.x / 2.0 - 85, _vp_size.y * 0.78)
+	button.add_theme_font_size_override("font_size", 22)
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.5, 0.9, 1.0)
+	style.set_corner_radius_all(10)
+	button.add_theme_stylebox_override("normal", style)
+	button.add_theme_stylebox_override("hover", style)
+	button.add_theme_stylebox_override("pressed", style)
+	button.add_theme_color_override("font_color", Color(0.05, 0.15, 0.25))
+	button.pressed.connect(_go_to_levels)
+	add_child(button)
+
+func _go_to_levels() -> void:
+	SFX.play_buy()
+	get_tree().change_scene_to_file("res://scenes/LevelSelect.tscn")
 
 func _process(delta: float) -> void:
 	if _started:
