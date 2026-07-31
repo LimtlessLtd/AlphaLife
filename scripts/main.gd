@@ -580,6 +580,20 @@ func _end_level(won: bool) -> void:
 		flash_screen(Color(level_def.resource_color, 0.4), 0.3)
 		spawn_burst(runner.global_position, level_def.resource_color, 40)
 		SFX.play_level_clear()
+		if level_id == "algorithm_boss":
+			# Finale - biggest celebration the game has: a confetti-style
+			# particle flood across the screen plus a unique victory phrase,
+			# on top of the usual level-clear juice above.
+			var vp_size: Vector2 = get_viewport().get_visible_rect().size
+			for i in range(8):
+				var t := get_tree().create_timer(i * 0.1)
+				t.timeout.connect(func():
+					var pos := Vector2(randf_range(80.0, vp_size.x - 80.0), randf_range(120.0, vp_size.y * 0.6))
+					var col := Color(randf(), randf(), randf())
+					spawn_burst(pos, col, 30)
+				)
+			screen_shake(42.0, 0.6)
+			spawn_slam(Phrases.random_victory(), Color(1, 1, 1))
 		result_card.show_result(true, level_def.name, level_def.get("badge_label", "CLEARED"), level_def.resource_color)
 	else:
 		screen_shake(22.0, 0.3)

@@ -41,6 +41,7 @@ func _ready() -> void:
 	_build_title()
 	_build_marquee()
 	_build_levels_button()
+	_build_trophy()
 
 func _build_background() -> void:
 	var bg := ColorRect.new()
@@ -145,6 +146,28 @@ func _build_levels_button() -> void:
 	button.add_theme_color_override("font_color", Color(0.05, 0.15, 0.25))
 	button.pressed.connect(_go_to_levels)
 	add_child(button)
+
+func _build_trophy() -> void:
+	# Permanent bragging-rights badge (.todo.md Level 12) once The Algorithm
+	# is defeated - read straight from save data, no Main instance needed.
+	var cleared: Dictionary = SaveSystem.load_data().get("cleared_levels", {})
+	if not cleared.get("algorithm_boss", false):
+		return
+
+	var trophy := Label.new()
+	trophy.text = "★ THE ALGORITHM DEFEATED ★"
+	trophy.add_theme_font_size_override("font_size", 18)
+	trophy.add_theme_color_override("font_color", Color(1.0, 0.85, 0.2))
+	trophy.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	trophy.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	trophy.position = Vector2(0, _vp_size.y * 0.22 + 138)
+	trophy.size = Vector2(_vp_size.x, 26)
+	add_child(trophy)
+
+	var tween := create_tween()
+	tween.set_loops()
+	tween.tween_property(trophy, "modulate:a", 0.55, 1.1).set_trans(Tween.TRANS_SINE)
+	tween.tween_property(trophy, "modulate:a", 1.0, 1.1).set_trans(Tween.TRANS_SINE)
 
 func _go_to_levels() -> void:
 	SFX.play_buy()
