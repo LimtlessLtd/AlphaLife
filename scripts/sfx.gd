@@ -13,6 +13,7 @@ const POOL_SIZE := 8
 static var _cache: Dictionary = {}
 static var _pool: Array = []
 static var _pool_index: int = 0
+static var _alpha_player: AudioStreamPlayer = null
 
 static func _root() -> Node:
 	return (Engine.get_main_loop() as SceneTree).root
@@ -94,6 +95,14 @@ static func play_combo_milestone() -> void:
 static func play_fail() -> void:
 	_play("fail", [[160.0, 70.0, 0.25, "saw", 0.55]])
 
+static func play_stinky() -> void:
+	# Descending honk/fart comedic sting - noise wave gives it a raspberry
+	# buzz instead of a clean tone, played alongside play_fail() on a hit.
+	_play("stinky", [
+		[220.0, 90.0, 0.12, "noise", 0.35],
+		[130.0, 55.0, 0.18, "square", 0.4],
+	])
+
 static func play_buy() -> void:
 	_play("buy", [
 		[500.0, 500.0, 0.06, "sine", 0.35],
@@ -106,3 +115,68 @@ static func play_achievement() -> void:
 		[659.0, 659.0, 0.09, "sine", 0.4],
 		[784.0, 784.0, 0.18, "sine", 0.45],
 	])
+
+static func play_alpha_activate() -> void:
+	_play("alpha_activate", [
+		[440.0, 440.0, 0.06, "square", 0.35],
+		[660.0, 660.0, 0.06, "square", 0.38],
+		[880.0, 880.0, 0.06, "square", 0.4],
+		[1320.0, 1320.0, 0.16, "sine", 0.5],
+	])
+
+static func play_intercept() -> void:
+	_play("intercept", [
+		[900.0, 1400.0, 0.05, "square", 0.4],
+		[1400.0, 2000.0, 0.08, "sine", 0.45],
+	])
+
+static func play_boss_down() -> void:
+	_play("boss_down", [
+		[220.0, 220.0, 0.1, "square", 0.4],
+		[330.0, 330.0, 0.1, "square", 0.42],
+		[440.0, 440.0, 0.1, "square", 0.44],
+		[660.0, 660.0, 0.3, "sine", 0.55],
+	])
+
+# Dedicated (non-pooled) player so an ~8s hum can't get stolen mid-play by
+# the shared round-robin pool the way a one-shot _play() call would.
+static func play_alpha_loop() -> void:
+	if _alpha_player == null:
+		_alpha_player = AudioStreamPlayer.new()
+		_root().add_child(_alpha_player)
+	_alpha_player.stream = _build_alpha_loop()
+	_alpha_player.volume_db = -8.0
+	_alpha_player.play()
+
+static func stop_alpha_loop() -> void:
+	if _alpha_player != null:
+		_alpha_player.stop()
+
+static func _build_alpha_loop() -> AudioStreamWAV:
+	var key := "alpha_loop"
+	if _cache.has(key):
+		return _cache[key]
+
+	# Two constant tones + a tremolo, all with an integer number of cycles
+	# across `duration` so the buffer loops with no phase-discontinuity click.
+	var duration := 0.5
+	var sample_count: int = int(duration * MIX_RATE)
+	var bytes := PackedByteArray()
+	bytes.resize(sample_count * 2)
+	for i in range(sample_count):
+		var t: float = float(i) / float(MIX_RATE)
+		var tone: float = sin(t * TAU * 880.0) * 0.5 + sin(t * TAU * 1320.0) * 0.25
+		var trem: float = 0.7 + 0.3 * sin(t * TAU * 2.0)
+		var sample: float = clampf(tone * trem * 0.18, -1.0, 1.0)
+		bytes.encode_s16(i * 2, int(sample * 32767.0))
+
+	var wav := AudioStreamWAV.new()
+	wav.data = bytes
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = MIX_RATE
+	wav.stereo = false
+	wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	wav.loop_begin = 0
+	wav.loop_end = sample_count
+	_cache[key] = wav
+	return wav

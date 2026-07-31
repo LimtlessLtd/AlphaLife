@@ -11,6 +11,7 @@ const JUMP_DURATION := 0.5
 const SLIDE_DURATION := 0.4
 const LANE_LERP_SPEED := 12.0
 const SWIPE_MIN_DISTANCE := 40.0
+const TRAIL_INTERVAL := 0.05
 
 var lane_xs: Array = []
 var lane: int = 1
@@ -18,6 +19,9 @@ var target_x: float = 0.0
 var is_jumping: bool = false
 var is_sliding: bool = false
 var run_speed: float = 400.0
+var is_alpha: bool = false
+
+var _trail_t: float = 0.0
 
 var _jump_t: float = 0.0
 var _slide_t: float = 0.0
@@ -47,6 +51,24 @@ func _ready() -> void:
 	_sprite.centered = false
 	_sprite.position = Vector2(-32, -100)
 	_visual.add_child(_sprite)
+
+func set_alpha(active: bool) -> void:
+	is_alpha = active
+	_sprite.modulate = Color(1.7, 1.35, 0.4) if active else Color(1, 1, 1)
+
+func _spawn_trail_ghost() -> void:
+	var ghost := Sprite2D.new()
+	ghost.texture = _sprite.texture
+	ghost.centered = _sprite.centered
+	ghost.global_position = _sprite.global_position
+	ghost.global_rotation = _sprite.global_rotation
+	ghost.global_scale = _sprite.global_scale
+	ghost.modulate = Color(1.7, 1.35, 0.3, 0.45)
+	ghost.z_index = -1
+	get_parent().add_child(ghost)
+	var tween := ghost.create_tween()
+	tween.tween_property(ghost, "modulate:a", 0.0, 0.35)
+	tween.tween_callback(ghost.queue_free)
 
 func move_lane(delta_lane: int) -> void:
 	lane = clampi(lane + delta_lane, 0, lane_xs.size() - 1)
@@ -99,6 +121,12 @@ func _process(delta: float) -> void:
 		_visual.scale.y = 1.0
 		# Leans into lane changes - fades to upright as the lerp catches up.
 		_visual.rotation = clampf(lane_delta / 60.0, -1.0, 1.0) * 0.18
+
+	if is_alpha:
+		_trail_t += delta
+		if _trail_t >= TRAIL_INTERVAL:
+			_trail_t = 0.0
+			_spawn_trail_ghost()
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:

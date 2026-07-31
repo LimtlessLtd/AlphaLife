@@ -4,8 +4,20 @@ extends RunnerEntity
 ## A collectible Aura coin. Spawner owns hit-resolution; this node is just
 ## the visual + data holder.
 var amount: float = 1.0
+var trail_length: float = 0.0 # > 0 when part of a coin stream (spawner.gd)
 
 func _ready() -> void:
+	if trail_length > 0.0:
+		# Faint glowing connector reaching back to the previous coin in this
+		# stream so the "path" reads at a glance instead of as loose coins.
+		var trail := ColorRect.new()
+		trail.size = Vector2(5, trail_length)
+		trail.position = Vector2(-2.5, -trail_length)
+		trail.color = Color(1.0, 0.9, 0.3, 0.3)
+		trail.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		trail.z_index = -1
+		add_child(trail)
+
 	var shape := Sprite2D.new()
 	shape.texture = load("res://assets/sprites/pickup_aura.svg")
 	shape.centered = true

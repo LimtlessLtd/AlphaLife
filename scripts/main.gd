@@ -16,6 +16,10 @@ const COMBO_TIMEOUT := 1.2
 const COMBO_MILESTONE_STEP := 5
 const AUTOSAVE_INTERVAL := 10.0
 const TAP_BONUS := 0.4 # tapping/clicking the runner directly - the "cookie clicker" half
+const AURA_GAIN_PAUSE := 2.0 # seconds idle-rate accrual freezes after an obstacle hit
+const ALPHA_LIFE_DURATION := 7.0
+const ALPHA_METER_PER_AWARD := 0.06 # ~17 pickups/taps to charge the meter
+const ALPHA_SPEED_MULT := 1.6
 
 var aura: float = 0.0
 var total_collected: float = 0.0
@@ -27,9 +31,15 @@ var run_speed: float = RUN_SPEED_START
 var owned: Dictionary = {} # generator id (String) -> count (int)
 var unlocked_achievements: Dictionary = {} # achievement id (String) -> true
 
+var is_alpha_life: bool = false
+var alpha_meter: float = 0.0
+var _alpha_life_t: float = 0.0
+var _base_run_speed: float = RUN_SPEED_START
+
 var _time_since_last_pickup: float = 0.0
 var _shake_time: float = 0.0
 var _shake_strength: float = 0.0
+var _aura_gain_paused_t: float = 0.0
 
 var camera: Camera2D
 var world: Node2D
@@ -42,6 +52,9 @@ var toasts: Toast
 var slam: BigSlam
 var flash_layer: CanvasLayer
 var flash_rect: ColorRect
+var edge_rect: ColorRect
+var alpha_layer: CanvasLayer
+var alpha_border_rect: ColorRect
 
 func _ready() -> void:
 	randomize()
@@ -71,6 +84,18 @@ func _build_scene() -> void:
 	lane_track = LaneTrack.new()
 	world.add_child(lane_track)
 	lane_track.setup(lane_xs, vp_size)
+
+	alpha_layer = CanvasLayer.new()
+	alpha_layer.layer = 5 # above gameplay (world is layer 0), below hud (layer 10)
+	add_child(alpha_layer)
+
+	alpha_border_rect = ColorRect.new()
+	alpha_border_rect.size = vp_size
+	alpha_border_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var alpha_mat := ShaderMaterial.new()
+	alpha_mat.shader = load("res://assets/shaders/alpha_border.gdshader")
+	alpha_border_rect.material = alpha_mat
+	alpha_layer.add_child(alpha_border_rect)
 
 	runner = Runner.new()
 	world.add_child(runner)
@@ -103,32 +128,59 @@ func _build_scene() -> void:
 	flash_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	flash_layer.add_child(flash_rect)
 
+	edge_rect = ColorRect.new()
+	edge_rect.size = vp_size
+	edge_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var edge_mat := ShaderMaterial.new()
+	edge_mat.shader = load("res://assets/shaders/edge_vignette.gdshader")
+	edge_rect.material = edge_mat
+	flash_layer.add_child(edge_rect)
+
 func _connect_signals() -> void:
 	spawner.pickup_collected.connect(_on_pickup_collected)
 	spawner.obstacle_hit.connect(_on_obstacle_hit)
 	runner.tapped.connect(_on_runner_tapped)
 
 func _process(delta: float) -> void:
+	_base_run_speed = clampf(_base_run_speed + RUN_SPEED_RAMP * delta, RUN_SPEED_START, RUN_SPEED_MAX)
+	run_speed = _base_run_speed * (ALPHA_SPEED_MULT if is_alpha_life else 1.0)
 	distance += run_speed * delta
-	run_speed = clampf(run_speed + RUN_SPEED_RAMP * delta, RUN_SPEED_START, RUN_SPEED_MAX)
 	spawner.run_speed = run_speed
 	lane_track.run_speed = run_speed
 	runner.run_speed = run_speed
 
+	if is_alpha_life:
+		_alpha_life_t -= delta
+		if _alpha_life_t <= 0.0:
+			_deactivate_alpha_life()
+
 	var idle_rate: float = _total_rate()
-	aura += idle_rate * delta
+	if _aura_gain_paused_t > 0.0:
+		_aura_gain_paused_t = maxf(0.0, _aura_gain_paused_t - delta)
+	else:
+		aura += idle_rate * delta
 
 	_time_since_last_pickup += delta
 	if _time_since_last_pickup > COMBO_TIMEOUT and combo > 0:
 		combo = 0
 
+	var burst_offset := Vector2.ZERO
 	if _shake_time > 0.0:
 		_shake_time -= delta
-		camera.offset = Vector2(randf_range(-_shake_strength, _shake_strength), randf_range(-_shake_strength, _shake_strength))
-		if _shake_time <= 0.0:
-			camera.offset = Vector2.ZERO
+		burst_offset = Vector2(randf_range(-_shake_strength, _shake_strength), randf_range(-_shake_strength, _shake_strength))
 
-	hud.update_state(aura, combo, best_combo, int(distance), int(total_fails), idle_rate)
+	# Constant micro-shake that scales with run_speed itself (not just fail/
+	# milestone bursts) so higher speed always feels a little more unstable.
+	var speed_intensity: float = clampf((run_speed - RUN_SPEED_START) / (RUN_SPEED_MAX - RUN_SPEED_START), 0.0, 1.0)
+	var micro_strength: float = speed_intensity * 2.5
+	var micro_offset := Vector2(randf_range(-micro_strength, micro_strength), randf_range(-micro_strength, micro_strength))
+	camera.offset = burst_offset + micro_offset
+
+	var alpha_mat: ShaderMaterial = alpha_border_rect.material
+	alpha_mat.set_shader_parameter("intensity", 1.0 if is_alpha_life else 0.0)
+
+	hud.update_state(aura, combo, best_combo, int(distance), int(total_fails), idle_rate, _aura_gain_paused_t > 0.0)
+	hud.update_alpha(alpha_meter, is_alpha_life, maxf(_alpha_life_t, 0.0), ALPHA_LIFE_DURATION)
 	_check_achievements()
 
 func _total_rate() -> float:
@@ -150,6 +202,11 @@ func _award_aura(amount: float, burst_pos: Vector2, burst_color: Color) -> void:
 	SFX.play_pickup()
 	spawn_burst(burst_pos, burst_color, 10)
 
+	if not is_alpha_life:
+		alpha_meter = clampf(alpha_meter + ALPHA_METER_PER_AWARD, 0.0, 1.0)
+		if alpha_meter >= 1.0:
+			_activate_alpha_life()
+
 	if combo > 0 and combo % COMBO_MILESTONE_STEP == 0:
 		# Escalates with combo tier so the feedback keeps building instead of
 		# repeating flat - tier 1 is a small pop, tier 6+ is chaos.
@@ -158,6 +215,10 @@ func _award_aura(amount: float, burst_pos: Vector2, burst_color: Color) -> void:
 		flash_screen(Color(1, 1, 0.4, minf(0.25 + tier * 0.05, 0.6)), 0.15)
 		spawn_slam(Phrases.random_combo(), Color(1.0, 0.85, 0.1))
 		SFX.play_combo_milestone()
+	elif combo > 0 and combo % 3 == 0:
+		# Smaller, more frequent micro-popup between the big milestones -
+		# keeps the screen busy without escalating to full slam treatment.
+		spawn_toast("%d IN A ROW" % combo, Color(0.6, 1.0, 0.75))
 
 func _on_pickup_collected(amount: float) -> void:
 	_award_aura(amount, runner.global_position, Color(1.0, 0.85, 0.1))
@@ -172,10 +233,33 @@ func _on_runner_tapped(screen_pos: Vector2) -> void:
 	spawn_floating_text("+TAP", screen_pos + Vector2(0, -30), Color(1.0, 0.65, 0.95))
 
 func _on_obstacle_hit() -> void:
+	if is_alpha_life:
+		# Phased through - Alpha Life takes no fail penalty at all, just a
+		# small "nothing can touch me" sting instead of the usual buzzer.
+		spawn_burst(runner.global_position, Color(1.0, 0.85, 0.2), 14)
+		SFX.play_pickup()
+		return
 	total_fails += 1
 	combo = 0
-	aura = maxf(0.0, aura - minf(aura * 0.1, 25.0))
+	_aura_gain_paused_t = AURA_GAIN_PAUSE
 	FailFeedback.trigger(self)
+
+func _activate_alpha_life() -> void:
+	is_alpha_life = true
+	_alpha_life_t = ALPHA_LIFE_DURATION
+	alpha_meter = 0.0
+	runner.set_alpha(true)
+	SFX.play_alpha_activate()
+	SFX.play_alpha_loop()
+	screen_shake(14.0, 0.25)
+	flash_screen(Color(1.0, 0.85, 0.2, 0.35), 0.25)
+	spawn_slam("ALPHA LIFE", Color(1.0, 0.85, 0.2))
+
+func _deactivate_alpha_life() -> void:
+	is_alpha_life = false
+	_alpha_life_t = 0.0
+	runner.set_alpha(false)
+	SFX.stop_alpha_loop()
 
 func screen_shake(strength: float, duration: float) -> void:
 	_shake_strength = strength
@@ -185,6 +269,13 @@ func flash_screen(color: Color, duration: float) -> void:
 	flash_rect.color = color
 	var tween := create_tween()
 	tween.tween_property(flash_rect, "color:a", 0.0, duration)
+
+func flash_edges(tint: Color, duration: float) -> void:
+	var mat: ShaderMaterial = edge_rect.material
+	mat.set_shader_parameter("tint", tint)
+	mat.set_shader_parameter("intensity", 1.0)
+	var tween := create_tween()
+	tween.tween_property(mat, "shader_parameter/intensity", 0.0, duration)
 
 func spawn_floating_text(text: String, world_pos: Vector2, color: Color) -> void:
 	var ft := FloatingText.new()

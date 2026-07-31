@@ -6,10 +6,20 @@ extends CanvasLayer
 var _aura_label: Label
 var _combo_label: Label
 var _stats_label: Label
+var _no_gains_label: Label
+var _alpha_label: Label
+var _alpha_bar_bg: ColorRect
+var _alpha_bar_fill: ColorRect
 var _last_combo: int = -1
+var _last_paused: bool = false
+var _last_alpha_active: bool = false
+
+const ALPHA_BAR_WIDTH := 240.0
 
 func _ready() -> void:
 	layer = 10
+
+	var vp_size: Vector2 = get_viewport().get_visible_rect().size
 
 	var control := Control.new()
 	control.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -34,9 +44,47 @@ func _ready() -> void:
 	_stats_label.add_theme_color_override("font_color", Color(0.85, 0.85, 0.85))
 	control.add_child(_stats_label)
 
-func update_state(aura: float, combo: int, best_combo: int, distance: int, fails: int, idle_rate: float) -> void:
+	_no_gains_label = Label.new()
+	_no_gains_label.position = Vector2(150, 18)
+	_no_gains_label.add_theme_font_size_override("font_size", 14)
+	_no_gains_label.add_theme_color_override("font_color", Color(1.0, 0.4, 0.4))
+	_no_gains_label.visible = false
+	control.add_child(_no_gains_label)
+
+	_alpha_label = Label.new()
+	_alpha_label.add_theme_font_size_override("font_size", 20)
+	_alpha_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.2))
+	_alpha_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_alpha_label.position = Vector2(vp_size.x - ALPHA_BAR_WIDTH - 20, 16)
+	_alpha_label.size = Vector2(ALPHA_BAR_WIDTH, 28)
+	_alpha_label.visible = false
+	control.add_child(_alpha_label)
+
+	_alpha_bar_bg = ColorRect.new()
+	_alpha_bar_bg.color = Color(1, 1, 1, 0.15)
+	_alpha_bar_bg.position = Vector2(vp_size.x - ALPHA_BAR_WIDTH - 20, 46)
+	_alpha_bar_bg.size = Vector2(ALPHA_BAR_WIDTH, 10)
+	_alpha_bar_bg.visible = false
+	control.add_child(_alpha_bar_bg)
+
+	_alpha_bar_fill = ColorRect.new()
+	_alpha_bar_fill.color = Color(1.0, 0.85, 0.2)
+	_alpha_bar_fill.position = Vector2(vp_size.x - ALPHA_BAR_WIDTH - 20, 46)
+	_alpha_bar_fill.size = Vector2(0, 10)
+	control.add_child(_alpha_bar_fill)
+
+func update_state(aura: float, combo: int, best_combo: int, distance: int, fails: int, idle_rate: float, gains_paused: bool = false) -> void:
 	_aura_label.text = "AURA: %d" % int(aura)
+	_aura_label.modulate = Color(1, 1, 1, 0.5) if gains_paused else Color(1, 1, 1, 1)
 	_stats_label.text = "Distance %dm    Fails: %d    +%.1f/s idle" % [distance, fails, idle_rate]
+
+	_no_gains_label.visible = gains_paused
+	if gains_paused:
+		_no_gains_label.text = "NO GAINS"
+	if gains_paused != _last_paused:
+		_last_paused = gains_paused
+		if gains_paused:
+			_punch(_no_gains_label)
 
 	if combo != _last_combo:
 		_last_combo = combo
@@ -44,6 +92,27 @@ func update_state(aura: float, combo: int, best_combo: int, distance: int, fails
 		if combo > 0:
 			_punch(_combo_label)
 	_combo_label.text = "COMBO x%d (best %d)" % [combo, best_combo]
+
+func update_alpha(meter: float, active: bool, time_left: float, duration: float) -> void:
+	_alpha_bar_bg.visible = active or meter > 0.0
+	_alpha_bar_fill.visible = _alpha_bar_bg.visible
+	if active:
+		_alpha_label.visible = true
+		_alpha_label.text = "ALPHA LIFE %.1fs" % time_left
+		_alpha_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.2))
+		var pulse: float = 1.0 + sin(Time.get_ticks_msec() / 90.0) * 0.08
+		_alpha_label.scale = Vector2(pulse, pulse)
+		_alpha_bar_fill.color = Color(1.0, 0.85, 0.2)
+		_alpha_bar_fill.size.x = ALPHA_BAR_WIDTH * clampf(time_left / duration, 0.0, 1.0)
+		if not _last_alpha_active:
+			_punch(_alpha_label)
+	else:
+		_alpha_label.visible = meter > 0.0
+		_alpha_label.text = "ALPHA CHARGING"
+		_alpha_label.scale = Vector2(1.0, 1.0)
+		_alpha_bar_fill.color = Color(0.55, 0.85, 1.0)
+		_alpha_bar_fill.size.x = ALPHA_BAR_WIDTH * clampf(meter, 0.0, 1.0)
+	_last_alpha_active = active
 
 func _combo_color(combo: int) -> Color:
 	# White -> yellow -> hot pink as combo climbs, so the counter itself

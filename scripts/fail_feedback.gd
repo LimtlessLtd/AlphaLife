@@ -10,6 +10,8 @@ static func trigger(main: Node) -> void:
 		Input.start_joy_vibration(0, 0.9, 0.9, 0.3)
 	main.screen_shake(26.0, 0.35)
 	main.flash_screen(Color(1.0, 0.15, 0.15, 0.55), 0.3)
+	main.flash_edges(Color(0.15, 0.9, 0.35), 0.4)
 	main.spawn_burst(main.runner.global_position, Color(1.0, 0.2, 0.15), 26)
 	main.spawn_slam(Phrases.random_fail(), Color(1.0, 0.25, 0.25))
 	SFX.play_fail()
+	SFX.play_stinky()
