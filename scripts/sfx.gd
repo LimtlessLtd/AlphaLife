@@ -130,6 +130,16 @@ static func play_intercept() -> void:
 		[1400.0, 2000.0, 0.08, "sine", 0.45],
 	])
 
+static func play_rizz_check() -> void:
+	_play("rizz_check", [
+		[784.0, 784.0, 0.08, "square", 0.4],
+		[988.0, 988.0, 0.08, "square", 0.42],
+		[1319.0, 1319.0, 0.14, "sine", 0.5],
+	])
+
+static func play_beat_tick() -> void:
+	_play("beat_tick", [[220.0, 220.0, 0.05, "square", 0.22]])
+
 static func play_level_clear() -> void:
 	_play("level_clear", [
 		[523.0, 523.0, 0.09, "sine", 0.42],

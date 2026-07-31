@@ -58,6 +58,13 @@ var result_card: LevelResultCard
 var active_boss: BossEntity = null
 var _boss_intermission_t: float = 0.0
 
+# Level 3 (Rizz or Get Ratio'd) tap-window state.
+var _rizz_active: bool = false
+var _rizz_next_t: float = 0.0
+var _rizz_window_t: float = 0.0
+var _rizz_taps_done: int = 0
+var _rizz_target_taps: int = 0
+
 var _time_since_last_pickup: float = 0.0
 var _shake_time: float = 0.0
 var _shake_strength: float = 0.0
@@ -179,6 +186,7 @@ func _connect_signals() -> void:
 	spawner.obstacle_hit.connect(_on_obstacle_hit)
 	spawner.missile_intercepted.connect(_on_missile_intercepted)
 	spawner.missile_missed.connect(_on_missile_missed)
+	spawner.chaos_burst_started.connect(_on_chaos_burst_started)
 	runner.tapped.connect(_on_runner_tapped)
 
 func _process(delta: float) -> void:
@@ -242,6 +250,16 @@ func _process(delta: float) -> void:
 					_spawn_boss()
 			hud.update_boss(active_boss != null, active_boss.hp if active_boss else 0.0, active_boss.max_hp if active_boss else 0.0)
 
+		if level_active and level_def.has("rizz_taps"):
+			if _rizz_active:
+				_rizz_window_t -= delta
+				if _rizz_window_t <= 0.0:
+					_end_rizz_check(false)
+			else:
+				_rizz_next_t -= delta
+				if _rizz_next_t <= 0.0:
+					_start_rizz_check()
+
 func _total_rate() -> float:
 	var rate: float = 0.0
 	for i in range(Generators.LIST.size()):
@@ -300,6 +318,13 @@ func _on_runner_tapped(screen_pos: Vector2) -> void:
 		return # handled as a missile intercept (see _on_missile_intercepted), not a tap-bonus
 	if active_boss != null and active_boss.try_tap(screen_pos):
 		return # handled as boss chip damage, not a tap-bonus
+	if _rizz_active:
+		_rizz_taps_done += 1
+		spawn_floating_text("%d/%d" % [_rizz_taps_done, _rizz_target_taps], screen_pos + Vector2(0, -50), Color(1.0, 0.5, 0.85))
+		if _rizz_taps_done >= _rizz_target_taps:
+			_end_rizz_check(true)
+		# Falls through - a rizz-check tap still counts as a normal tap-bonus
+		# too, no reason to make the two loops compete.
 	# The literal "cookie clicker" action - tap/click the runner directly for
 	# a small bonus, on top of (not instead of) lane pickups. Shares the same
 	# combo/milestone escalation so rapid tapping between dodges is a real
@@ -332,6 +357,15 @@ func _on_missile_missed() -> void:
 		var fail_limit: int = level_def.get("fail_limit", -1)
 		if fail_limit >= 0 and level_fails > fail_limit:
 			_end_level(false)
+
+func _on_chaos_burst_started() -> void:
+	# Level 2: crank the general chaos-pass juice (item 7) to max for the
+	# burst window - extra shake/toast on top of the already-automatic
+	# run_speed-reactive camera shake and lane_track hue-cycle.
+	screen_shake(7.0, 0.3)
+	spawn_toast(Phrases.random_combo(), Color(0.9, 0.3, 0.9))
+	if level_background:
+		level_background.pulse()
 
 func _on_obstacle_hit() -> void:
 	if level_id != "" and not level_active:
@@ -378,6 +412,12 @@ func _start_level() -> void:
 	level_fails = 0
 	level_pickups_spawned = 0
 	level_pickups_collected = 0
+	_rizz_active = false
+	_rizz_taps_done = 0
+	_rizz_target_taps = 0
+	_rizz_window_t = 0.0
+	if level_def.has("rizz_taps"):
+		_rizz_next_t = randf_range(level_def.rizz_interval_min, level_def.rizz_interval_max)
 	spawn_toast(level_def.name.to_upper(), level_def.resource_color)
 
 func _check_level_progress() -> void:
@@ -479,6 +519,27 @@ func _on_boss_defeated() -> void:
 	spawn_slam("BOSS DOWN", Color(1.0, 0.6, 0.2))
 	if level_background:
 		level_background.pulse()
+
+func _start_rizz_check() -> void:
+	_rizz_active = true
+	_rizz_window_t = level_def.rizz_window
+	_rizz_taps_done = 0
+	_rizz_target_taps = level_def.rizz_taps
+	spawn_slam("RIZZ CHECK!", Color(1.0, 0.5, 0.85))
+	SFX.play_rizz_check()
+
+func _end_rizz_check(success: bool) -> void:
+	_rizz_active = false
+	if success:
+		level_counter += 1
+		spawn_toast("RIZZ CHECK PASSED (%d/%d)" % [int(level_counter), int(level_def.goal_value)], Color(1.0, 0.5, 0.85))
+		SFX.play_combo_milestone()
+	else:
+		# Mini-fail: a light flash only, no stat penalty at all (item 4's
+		# "never lose points" philosophy) - just a beat missed, not a hit.
+		flash_screen(Color(1.0, 0.3, 0.3, 0.3), 0.2)
+		SFX.play_stinky()
+	_rizz_next_t = randf_range(level_def.rizz_interval_min, level_def.rizz_interval_max)
 
 func _on_boss_attack_connected() -> void:
 	active_boss = null

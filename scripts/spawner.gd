@@ -11,6 +11,7 @@ signal pickup_spawned
 signal obstacle_hit
 signal missile_intercepted(world_pos: Vector2, resource_color: Color)
 signal missile_missed
+signal chaos_burst_started
 
 const SPAWN_Y := -60.0
 const HIT_BAND := 55.0
@@ -40,6 +41,8 @@ var _stream_remaining: int = 0
 var _stream_end_obstacle_lane: int = -1
 var _active_missiles: Array = []
 var _missile_t: float = 0.0
+var _chaos_t: float = 0.0
+var _in_chaos: bool = false
 
 func setup(p_lane_xs: Array, p_hit_y: float, p_runner: Runner, p_level_def: Dictionary = {}) -> void:
 	lane_xs = p_lane_xs
@@ -57,6 +60,10 @@ func _interval() -> float:
 		# Level 1: fixed steady cadence instead of the speed-reactive one, so
 		# dodging reads as hitting a beat rather than reacting to chaos.
 		return level_def.beat_interval
+	if level_def.has("chaos_calm"):
+		# Level 2: calm/chaos cycle instead of a flat rate - density spikes
+		# hard during a burst, then eases back off.
+		return 0.18 if _in_chaos else 0.7
 	# Spawn interval shrinks as run_speed climbs - the difficulty ramp lives
 	# entirely in main.gd's run_speed value, this just reacts to it.
 	return clampf(0.85 - run_speed / 1300.0, 0.2, 0.85)
@@ -65,6 +72,10 @@ func _schedule_next() -> void:
 	_timer.start(_interval())
 
 func _on_timer_timeout() -> void:
+	if level_def.has("beat_interval"):
+		# Level 1: audible tick on every fixed-cadence spawn, so dodging reads
+		# as hitting a beat rather than reacting to randomized chaos.
+		SFX.play_beat_tick()
 	_spawn_one()
 	_schedule_next()
 
@@ -147,6 +158,15 @@ func _process(delta: float) -> void:
 		if _missile_t >= 1.0 / float(level_def.missile_rate):
 			_missile_t = 0.0
 			spawn_missile()
+
+	if level_def.has("chaos_calm"):
+		_chaos_t += delta
+		var period: float = level_def.chaos_burst if _in_chaos else level_def.chaos_calm
+		if _chaos_t >= period:
+			_chaos_t = 0.0
+			_in_chaos = not _in_chaos
+			if _in_chaos:
+				chaos_burst_started.emit()
 
 	for i in range(_active_missiles.size() - 1, -1, -1):
 		if not is_instance_valid(_active_missiles[i]):
