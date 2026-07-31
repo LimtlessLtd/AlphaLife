@@ -53,6 +53,16 @@ var level_pickups_spawned: int = 0
 var level_pickups_collected: int = 0
 var cleared_levels: Dictionary = {} # level id -> true
 
+# Level 5 (Sigma Grindset Gauntlet) fixed-budget state.
+var level_budget: float = 0.0
+var _grindset_spike_t: float = 0.0
+const GRINDSET_SPIKE_COST := 15.0
+const GRINDSET_SPIKE_HARD := 90.0
+const GRINDSET_SPIKE_SOFT := 30.0
+
+# Level 6 (Fanum Tax Heist) thief NPC state.
+var _thief_t: float = 0.0
+
 var level_background: LevelBackground
 var result_card: LevelResultCard
 var active_boss: BossEntity = null
@@ -187,13 +197,23 @@ func _connect_signals() -> void:
 	spawner.missile_intercepted.connect(_on_missile_intercepted)
 	spawner.missile_missed.connect(_on_missile_missed)
 	spawner.chaos_burst_started.connect(_on_chaos_burst_started)
+	spawner.pickup_stolen.connect(_on_pickup_stolen)
 	runner.tapped.connect(_on_runner_tapped)
 
 func _process(delta: float) -> void:
 	if level_id != "" and not level_active:
 		return # level over - freeze the world so the result card reads clearly
 
-	_base_run_speed = clampf(_base_run_speed + RUN_SPEED_RAMP * delta, RUN_SPEED_START, RUN_SPEED_MAX)
+	if level_id != "" and level_def.has("slow_duration"):
+		# Level 7: deliberately gentle ramp for the first slow_duration
+		# seconds (starts below RUN_SPEED_START on purpose), then the ramp
+		# multiplies hard for the final sprint_duration seconds.
+		if level_elapsed < level_def.slow_duration:
+			_base_run_speed = clampf(_base_run_speed + RUN_SPEED_RAMP * 0.15 * delta, RUN_SPEED_START * 0.55, RUN_SPEED_MAX)
+		else:
+			_base_run_speed = clampf(_base_run_speed + RUN_SPEED_RAMP * 6.0 * delta, RUN_SPEED_START * 0.55, RUN_SPEED_MAX)
+	else:
+		_base_run_speed = clampf(_base_run_speed + RUN_SPEED_RAMP * delta, RUN_SPEED_START, RUN_SPEED_MAX)
 	run_speed = _base_run_speed * (ALPHA_SPEED_MULT if is_alpha_life else 1.0)
 	distance += run_speed * delta
 	spawner.run_speed = run_speed
@@ -208,6 +228,10 @@ func _process(delta: float) -> void:
 			_deactivate_alpha_life()
 
 	var idle_rate: float = _total_rate()
+	if level_id != "" and level_def.has("start_budget"):
+		# Level 5: no passive income at all - the only income is the fixed
+		# starting budget plus whatever's collected on-track.
+		idle_rate = 0.0
 	if _aura_gain_paused_t > 0.0:
 		_aura_gain_paused_t = maxf(0.0, _aura_gain_paused_t - delta)
 	else:
@@ -238,8 +262,25 @@ func _process(delta: float) -> void:
 
 	if level_id != "":
 		level_elapsed += delta
-		hud.update_level(level_def.name, level_def.resource_name, level_resource, level_def.resource_color, _level_goal_text())
+		var resource_display: float = level_budget if level_def.has("start_budget") else level_resource
+		hud.update_level(level_def.name, level_def.resource_name, resource_display, level_def.resource_color, _level_goal_text())
 		_check_level_progress()
+
+		if level_active and level_def.has("ramp_spike_interval"):
+			_grindset_spike_t += delta
+			if _grindset_spike_t >= level_def.ramp_spike_interval:
+				_grindset_spike_t = 0.0
+				_trigger_ramp_spike()
+
+		if level_def.has("slow_duration") and level_background:
+			var sprint_t: float = clampf((level_elapsed - level_def.slow_duration) / level_def.sprint_duration, 0.0, 1.0)
+			level_background.set_saturation(sprint_t)
+
+		if level_active and level_def.has("thief_interval") and spawner.stolen_lane == -1:
+			_thief_t += delta
+			if _thief_t >= level_def.thief_interval:
+				_thief_t = 0.0
+				_spawn_thief()
 
 		if level_active and level_def.goal_type == "boss":
 			if active_boss == null:
@@ -269,7 +310,9 @@ func _total_rate() -> float:
 	return rate
 
 func _award_aura(amount: float, burst_pos: Vector2, burst_color: Color) -> void:
-	if level_id != "":
+	if level_id != "" and level_def.has("start_budget"):
+		level_budget += amount
+	elif level_id != "":
 		level_resource += amount
 	else:
 		aura += amount
@@ -418,6 +461,10 @@ func _start_level() -> void:
 	_rizz_window_t = 0.0
 	if level_def.has("rizz_taps"):
 		_rizz_next_t = randf_range(level_def.rizz_interval_min, level_def.rizz_interval_max)
+	level_budget = level_def.get("start_budget", 0.0)
+	_grindset_spike_t = 0.0
+	if level_def.has("slow_duration"):
+		_base_run_speed = RUN_SPEED_START * 0.55
 	spawn_toast(level_def.name.to_upper(), level_def.resource_color)
 
 func _check_level_progress() -> void:
@@ -464,7 +511,7 @@ func _end_level(won: bool) -> void:
 	if not level_active:
 		return
 	level_active = false
-	aura += level_resource
+	aura += level_resource + level_budget
 	spawner.stop_and_clear()
 	lane_track.set_process(false)
 	if level_background:
@@ -540,6 +587,43 @@ func _end_rizz_check(success: bool) -> void:
 		flash_screen(Color(1.0, 0.3, 0.3, 0.3), 0.2)
 		SFX.play_stinky()
 	_rizz_next_t = randf_range(level_def.rizz_interval_min, level_def.rizz_interval_max)
+
+func _spawn_thief() -> void:
+	var lane: int = randi() % spawner.lane_xs.size()
+	spawner.stolen_lane = lane
+	spawn_toast("FANUM TAX INCOMING", Color(0.4, 0.85, 0.5))
+
+	var npc := Sprite2D.new()
+	npc.texture = load("res://assets/sprites/gen_fanum_tax.svg")
+	npc.position = Vector2(-40, spawner.hit_y - 90.0)
+	world.add_child(npc)
+	var vp_w: float = get_viewport().get_visible_rect().size.x
+	var tween := create_tween()
+	tween.tween_property(npc, "position:x", vp_w + 40.0, 1.6)
+	tween.tween_callback(func():
+		npc.queue_free()
+		spawner.stolen_lane = -1
+	)
+
+func _on_pickup_stolen(world_pos: Vector2) -> void:
+	if level_id != "" and not level_active:
+		return
+	spawn_floating_text("STOLEN!", world_pos + Vector2(0, -20), Color(0.4, 0.85, 0.5))
+	SFX.play_stinky()
+
+func _trigger_ramp_spike() -> void:
+	var mitigated: bool = level_budget >= GRINDSET_SPIKE_COST
+	if mitigated:
+		level_budget -= GRINDSET_SPIKE_COST
+		_base_run_speed = clampf(_base_run_speed + GRINDSET_SPIKE_SOFT, RUN_SPEED_START, RUN_SPEED_MAX)
+		spawn_toast("SPENT %d CHIPS - SPIKE SOFTENED" % int(GRINDSET_SPIKE_COST), Color(0.9, 0.75, 0.2))
+		SFX.play_buy()
+	else:
+		_base_run_speed = clampf(_base_run_speed + GRINDSET_SPIKE_HARD, RUN_SPEED_START, RUN_SPEED_MAX)
+		spawn_toast("NO CHIPS LEFT - SPIKE HITS HARD", Color(1.0, 0.3, 0.3))
+		SFX.play_fail()
+	screen_shake(16.0, 0.3)
+	flash_screen(Color(0.9, 0.75, 0.2, 0.3), 0.25)
 
 func _on_boss_attack_connected() -> void:
 	active_boss = null

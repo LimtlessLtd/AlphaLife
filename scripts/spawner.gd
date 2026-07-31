@@ -12,6 +12,7 @@ signal obstacle_hit
 signal missile_intercepted(world_pos: Vector2, resource_color: Color)
 signal missile_missed
 signal chaos_burst_started
+signal pickup_stolen(world_pos: Vector2)
 
 const SPAWN_Y := -60.0
 const HIT_BAND := 55.0
@@ -33,6 +34,7 @@ var hit_y: float = 500.0
 var run_speed: float = 400.0
 var runner: Runner = null
 var level_def: Dictionary = {} # empty = endless mode, no reskin/modifiers
+var stolen_lane: int = -1 # Level 6: pickups spawned in this lane get stolen
 
 var _active: Array[RunnerEntity] = []
 var _timer: Timer
@@ -112,6 +114,7 @@ func _spawn_pickup(lane: int, trailing: bool) -> void:
 	var pickup := RunnerPickup.new()
 	pickup.lane = lane
 	pickup.amount = 1.0
+	pickup.stolen = (lane == stolen_lane)
 	if not level_def.is_empty():
 		pickup.tint = level_def.get("resource_color", Color(1, 1, 1, 1))
 	if trailing:
@@ -217,7 +220,10 @@ func _resolve(node: Node2D) -> void:
 	if node.lane != runner.lane:
 		return
 	if node is RunnerPickup:
-		pickup_collected.emit(node.amount)
+		if node.stolen:
+			pickup_stolen.emit(node.global_position)
+		else:
+			pickup_collected.emit(node.amount)
 	else:
 		var dodged: bool = (node.kind == RunnerObstacle.Kind.LOW and runner.is_jumping) or \
 			(node.kind == RunnerObstacle.Kind.HIGH and runner.is_sliding)

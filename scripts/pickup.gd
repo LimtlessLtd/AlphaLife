@@ -5,6 +5,7 @@ extends RunnerEntity
 ## the visual + data holder.
 var amount: float = 1.0
 var trail_length: float = 0.0 # > 0 when part of a coin stream (spawner.gd)
+var stolen: bool = false # Level 6: this coin was claimed by the thief NPC
 # Level Mode reskin (level_defs.gd resource_color) - each level's themed
 # currency reuses this same coin shape tinted differently rather than 12
 # bespoke icons; white/opaque is a no-op tint so endless mode is unchanged.
@@ -25,8 +26,15 @@ func _ready() -> void:
 	var shape := Sprite2D.new()
 	shape.texture = load("res://assets/sprites/pickup_aura.svg")
 	shape.centered = true
-	shape.modulate = tint
+	shape.modulate = Color(1.0, 0.4, 0.4) if stolen else tint
 	add_child(shape)
+
+	if stolen:
+		# Visual tell that this one's already claimed - fades out as it
+		# scrolls, reading as "already being carried off" rather than a
+		# normal collectible.
+		var fade := create_tween()
+		fade.tween_property(shape, "modulate:a", 0.35, 0.5)
 
 	# Breathing pulse so pickups read as "grab me" rather than sitting flat.
 	var tween := create_tween()
