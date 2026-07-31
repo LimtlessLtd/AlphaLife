@@ -25,7 +25,7 @@ func _ready() -> void:
 		add_child(trail)
 
 	var shape := Sprite2D.new()
-	shape.texture = load("res://assets/sprites/pickup_aura.svg")
+	shape.texture = load("res://assets/sprites/pickup_aura.png")
 	shape.centered = true
 	shape.modulate = Color(1.0, 0.4, 0.4) if stolen else tint
 	add_child(shape)

@@ -2,7 +2,7 @@ extends Node2D
 
 ## Top-level game state and wiring. Everything (runner, spawner, HUD, shop,
 ## toasts) is built procedurally here rather than laid out in the editor -
-## visuals are hand-authored SVGs loaded from assets/sprites/ (see individual
+## visuals are procedurally-shaded PNGs loaded from assets/sprites/ (see individual
 ## entity scripts), swap any file there for new art without touching logic.
 ##
 ## Hard rule for this project: never call get_tree().paused = true, and never
@@ -375,6 +375,8 @@ func _award_aura(amount: float, burst_pos: Vector2, burst_color: Color) -> void:
 		flash_screen(Color(1, 1, 0.4, minf(0.25 + tier * 0.05, 0.6)), 0.15)
 		spawn_slam(Phrases.random_combo(), Color(1.0, 0.85, 0.1))
 		SFX.play_combo_milestone()
+		if tier >= 6:
+			SFX.play_airhorn()
 	elif combo > 0 and combo % 3 == 0:
 		# Smaller, more frequent micro-popup between the big milestones -
 		# keeps the screen busy without escalating to full slam treatment.
@@ -433,6 +435,7 @@ func _on_missile_missed() -> void:
 	combo = 0
 	_aura_gain_paused_t = AURA_GAIN_PAUSE
 	FailFeedback.trigger(self)
+	SFX.play_metal_pipe()
 	# A missed missile was an active threat with a direct chance to stop it,
 	# not a passive dodge miss - harder shake than a normal obstacle hit.
 	screen_shake(34.0, 0.4)
@@ -478,6 +481,7 @@ func _activate_alpha_life() -> void:
 	runner.set_alpha(true)
 	SFX.play_alpha_activate()
 	SFX.play_alpha_loop()
+	Music.set_drop(true)
 	screen_shake(14.0, 0.25)
 	flash_screen(Color(1.0, 0.85, 0.2, 0.35), 0.25)
 	spawn_slam("ALPHA LIFE", Color(1.0, 0.85, 0.2))
@@ -487,6 +491,7 @@ func _deactivate_alpha_life() -> void:
 	_alpha_life_t = 0.0
 	runner.set_alpha(false)
 	SFX.stop_alpha_loop()
+	Music.set_drop(false)
 
 func _start_level() -> void:
 	level_active = true
@@ -628,6 +633,7 @@ func _on_boss_defeated() -> void:
 	active_boss = null
 	level_resource += 5.0
 	SFX.play_boss_down()
+	SFX.play_airhorn()
 	screen_shake(28.0, 0.35)
 	flash_screen(Color(1.0, 0.6, 0.2, 0.4), 0.3)
 	spawn_burst(runner.global_position, level_def.resource_color, 30)
@@ -653,7 +659,7 @@ func _end_rizz_check(success: bool) -> void:
 		# Mini-fail: a light flash only, no stat penalty at all (item 4's
 		# "never lose points" philosophy) - just a beat missed, not a hit.
 		flash_screen(Color(1.0, 0.3, 0.3, 0.3), 0.2)
-		SFX.play_stinky()
+		SFX.play_bruh()
 	_rizz_next_t = randf_range(level_def.rizz_interval_min, level_def.rizz_interval_max)
 
 func _spawn_thief() -> void:
@@ -662,7 +668,7 @@ func _spawn_thief() -> void:
 	spawn_toast("FANUM TAX INCOMING", Color(0.4, 0.85, 0.5))
 
 	var npc := Sprite2D.new()
-	npc.texture = load("res://assets/sprites/gen_fanum_tax.svg")
+	npc.texture = load("res://assets/sprites/gen_fanum_tax.png")
 	npc.position = Vector2(-40, spawner.hit_y - 90.0)
 	world.add_child(npc)
 	var vp_w: float = get_viewport().get_visible_rect().size.x
@@ -734,7 +740,7 @@ func _end_pattern(success: bool) -> void:
 			level_background.pulse()
 	else:
 		flash_screen(Color(0.95, 0.3, 0.75, 0.25), 0.2)
-		SFX.play_stinky()
+		SFX.play_bruh()
 	_pattern_next_t = PATTERN_GAP
 
 func _start_glitch() -> void:
@@ -747,6 +753,7 @@ func _start_glitch() -> void:
 	screen_shake(10.0, 0.3)
 	spawn_slam("GLITCH!!", Color(0.3, 1.0, 0.8))
 	SFX.play_glitch()
+	SFX.play_emotional_damage()
 
 func _end_glitch() -> void:
 	_glitch_active = false

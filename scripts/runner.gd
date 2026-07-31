@@ -48,7 +48,7 @@ func _ready() -> void:
 	add_child(_visual)
 
 	_sprite = Sprite2D.new()
-	_sprite.texture = load("res://assets/sprites/runner.svg")
+	_sprite.texture = load("res://assets/sprites/runner.png")
 	_sprite.centered = false
 	_sprite.position = Vector2(-32, -100)
 	_visual.add_child(_sprite)

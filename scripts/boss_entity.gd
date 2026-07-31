@@ -111,6 +111,7 @@ func try_tap(screen_pos: Vector2) -> bool:
 		return false
 	hp = maxf(0.0, hp - TAP_DAMAGE)
 	damaged.emit()
+	SFX.play_vine_boom()
 	var tween := create_tween()
 	tween.tween_property(_sprite, "scale", _sprite.scale * 1.2, 0.05)
 	tween.tween_property(_sprite, "scale", _sprite.scale, 0.08)

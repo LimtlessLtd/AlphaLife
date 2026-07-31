@@ -9,8 +9,8 @@ var kind: int = Kind.LOW
 # Level Mode reskins (level_defs.gd enemy_low/enemy_high) - defaults match
 # endless mode's original shared obstacle shapes exactly, so leaving these
 # unset changes nothing.
-var sprite_low: String = "res://assets/sprites/obstacle_low.svg"
-var sprite_high: String = "res://assets/sprites/obstacle_high.svg"
+var sprite_low: String = "res://assets/sprites/obstacle_low.png"
+var sprite_high: String = "res://assets/sprites/obstacle_high.png"
 
 var _shape: Sprite2D
 var _pulse_tween: Tween

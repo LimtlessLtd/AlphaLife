@@ -39,13 +39,18 @@ static func _build(key: String, notes: Array) -> AudioStreamWAV:
 ## Shared synth engine, also used by music.gd for looping background tracks -
 ## same note-tuple format as _build() above, just exposed publicly and with
 ## an optional seamless loop flag instead of always being cached by key.
-static func synthesize(notes: Array, loop: bool = false) -> AudioStreamWAV:
+## bit_depth: below 16, samples are quantized to fewer bits after synthesis
+## for a crunchier/distorted "bitcrushed" timbre - used by music.gd's
+## drum/drop layers to read as hard/hyper rather than clean chiptune.
+static func synthesize(notes: Array, loop: bool = false, bit_depth: int = 16) -> AudioStreamWAV:
 	var total_samples: int = 0
 	for n in notes:
 		total_samples += int(n[2] * MIX_RATE)
 
 	var bytes := PackedByteArray()
 	bytes.resize(total_samples * 2)
+
+	var crush_levels: float = pow(2.0, bit_depth - 1)
 
 	var offset: int = 0
 	for n in notes:
@@ -56,6 +61,7 @@ static func synthesize(notes: Array, loop: bool = false) -> AudioStreamWAV:
 		var volume: float = n[4]
 		var sample_count: int = int(duration * MIX_RATE)
 		var phase: float = 0.0
+		var phase2: float = 0.0
 		for i in range(sample_count):
 			var t: float = float(i) / float(maxi(sample_count - 1, 1))
 			var freq: float = lerpf(freq_start, freq_end, t)
@@ -68,11 +74,20 @@ static func synthesize(notes: Array, loop: bool = false) -> AudioStreamWAV:
 					raw = fmod(phase, 1.0) * 2.0 - 1.0
 				"noise":
 					raw = randf_range(-1.0, 1.0)
+				"silence":
+					raw = 0.0
+				"bell":
+					# Two close detuned sines summed for a beating/ringing
+					# metallic quality (e.g. play_metal_pipe()'s clang).
+					phase2 += (freq * 1.0056) / float(MIX_RATE)
+					raw = (sin(phase * TAU) + sin(phase2 * TAU)) * 0.5
 				_:
 					raw = sin(phase * TAU)
 			# quick in/out fade so segments never click at their edges
 			var fade: float = clampf(minf(t, 1.0 - t) * 12.0, 0.0, 1.0)
 			var sample: float = clampf(raw * volume * fade, -1.0, 1.0)
+			if bit_depth < 16:
+				sample = roundf(sample * crush_levels) / crush_levels
 			bytes.encode_s16(offset, int(sample * 32767.0))
 			offset += 2
 
@@ -181,6 +196,48 @@ static func play_boss_down() -> void:
 		[440.0, 440.0, 0.1, "square", 0.44],
 		[660.0, 660.0, 0.3, "sine", 0.55],
 	])
+
+## Meme-coded stings (see .todo.md "Audio pass 2") - same brainrot payoff as
+## Phrases.gd's text pool, all still SFX.synthesize()-style procedural PCM,
+## no sampled/ripped audio. Layered alongside existing SFX, not replacements.
+
+static func play_airhorn() -> void:
+	# Repeated short square-wave blasts with real silent gaps between them -
+	# the classic call-and-response airhorn stab, not a continuous tone.
+	_play("airhorn", [
+		[440.0, 440.0, 0.14, "square", 0.55],
+		[0.0, 0.0, 0.05, "silence", 0.0],
+		[440.0, 440.0, 0.14, "square", 0.55],
+		[0.0, 0.0, 0.05, "silence", 0.0],
+		[440.0, 440.0, 0.22, "square", 0.55],
+	])
+
+static func play_vine_boom() -> void:
+	# Single very short, very low thump with a fast pitch drop - the classic
+	# "vine boom" hit beat for a big-impact moment.
+	_play("vine_boom", [[150.0, 35.0, 0.22, "square", 0.65]])
+
+static func play_bruh() -> void:
+	# Short descending 2-note "bwuh-womp" blip for a rizz-check/pattern miss.
+	_play("bruh", [
+		[196.0, 165.0, 0.1, "square", 0.4],
+		[147.0, 98.0, 0.16, "square", 0.45],
+	])
+
+static func play_emotional_damage() -> void:
+	# Fast glitchy pitch-jittering stab, same "noise" approach as play_glitch()
+	# but tighter/harsher - for Level 10 GLITCH events or a bad fail.
+	_play("emotional_damage", [
+		[800.0, 200.0, 0.04, "noise", 0.35],
+		[600.0, 1400.0, 0.04, "square", 0.3],
+		[300.0, 900.0, 0.04, "noise", 0.35],
+		[1200.0, 150.0, 0.08, "square", 0.4],
+	])
+
+static func play_metal_pipe() -> void:
+	# Two close detuned sine tones (via the "bell" wave) ringing together for
+	# a beating/metallic comedic "clang" on missed missiles.
+	_play("metal_pipe", [[1800.0, 1750.0, 0.35, "bell", 0.35]])
 
 # Dedicated (non-pooled) player so an ~8s hum can't get stolen mid-play by
 # the shared round-robin pool the way a one-shot _play() call would.

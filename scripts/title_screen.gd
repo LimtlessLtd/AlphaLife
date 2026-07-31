@@ -8,13 +8,13 @@ extends Node2D
 ## Built procedurally like everything else here - see main.gd's header.
 
 const FLOATER_PATHS := [
-	"res://assets/sprites/gen_npc_farmer.svg",
-	"res://assets/sprites/gen_gyat_golem.svg",
-	"res://assets/sprites/gen_sigma_goblin.svg",
-	"res://assets/sprites/gen_ohio_rizzler.svg",
-	"res://assets/sprites/gen_skibidi_uncle.svg",
-	"res://assets/sprites/gen_fanum_tax.svg",
-	"res://assets/sprites/gen_mewing_monk.svg",
+	"res://assets/sprites/gen_npc_farmer.png",
+	"res://assets/sprites/gen_gyat_golem.png",
+	"res://assets/sprites/gen_sigma_goblin.png",
+	"res://assets/sprites/gen_ohio_rizzler.png",
+	"res://assets/sprites/gen_skibidi_uncle.png",
+	"res://assets/sprites/gen_fanum_tax.png",
+	"res://assets/sprites/gen_mewing_monk.png",
 ]
 const FLOATER_SCALE := 0.7
 const FLOATER_SPEED_MIN := 60.0
@@ -116,9 +116,9 @@ func _build_title() -> void:
 	add_child(_prompt_label)
 
 func _build_marquee() -> void:
-	# Scrolling ticker previewing the 12-level "next project" (see .todo.md,
-	# NEXT PROJECT: Level Mode) - names driven off levels_preview.gd so this
-	# and the design doc can't silently drift apart... too much.
+	# Scrolling ticker advertising the 12-level Level Mode (see .todo.md,
+	# "Level Mode") - names driven off levels_preview.gd so this and the
+	# design doc can't silently drift apart... too much.
 	_marquee_label = Label.new()
 	_marquee_label.text = LevelsPreview.marquee_text()
 	_marquee_label.add_theme_font_size_override("font_size", 20)

@@ -120,7 +120,7 @@ func _spawn_one() -> void:
 func _spawn_decoy() -> void:
 	var lane: int = randi() % lane_xs.size()
 	var decoy := Sprite2D.new()
-	decoy.texture = load("res://assets/sprites/gen_npc_farmer.svg")
+	decoy.texture = load("res://assets/sprites/gen_npc_farmer.png")
 	decoy.modulate = Color(1, 1, 1, 0.65)
 	decoy.scale = Vector2(0.55, 0.55)
 	decoy.position = Vector2(lane_xs[lane], SPAWN_Y)

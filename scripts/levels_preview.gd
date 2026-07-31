@@ -1,9 +1,9 @@
 class_name LevelsPreview
 
-## Teaser data for the title screen's scrolling "COMING SOON" ticker. Full
-## level design docs live in .todo.md under "NEXT PROJECT: Level Mode" -
-## this is just the marquee text, kept in sync by hand since it's cosmetic
-## only (no gameplay reads this).
+## Data for the title screen's scrolling ticker advertising the 12-level
+## Level Mode (see .todo.md "Level Mode"). This is just the marquee text,
+## kept in sync by hand since it's cosmetic only (no gameplay reads this) -
+## the actual level list lives in level_defs.gd.
 const NEXT_LEVELS := [
 	"1. SKIBIDI SEWER SPRINT",
 	"2. OHIO GAUNTLET",
@@ -20,4 +20,4 @@ const NEXT_LEVELS := [
 ]
 
 static func marquee_text() -> String:
-	return "COMING SOON — 12 LEVELS:   " + "   •   ".join(NEXT_LEVELS) + "   •   "
+	return "LEVEL MODE UNLOCKED — 12 LEVELS:   " + "   •   ".join(NEXT_LEVELS) + "   •   "
