@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 70 40">
-  <polygon points="10,34 20,14 34,20 30,34" fill="#8a6a4a" stroke="#5a3f28" stroke-width="2"/>
-  <polygon points="34,34 40,18 54,16 60,34" fill="#9a7a58" stroke="#5a3f28" stroke-width="2"/>
-  <circle cx="22" cy="24" r="2" fill="#ffdd55"/>
-  <circle cx="46" cy="22" r="2" fill="#ffdd55"/>
+  <polygon points="10,34 20,14 34,20 30,34" fill="#FF9500" stroke="#1a1a2e" stroke-width="2"/>
+  <polygon points="34,34 40,18 54,16 60,34" fill="#FFB020" stroke="#1a1a2e" stroke-width="2"/>
+  <circle cx="22" cy="24" r="2.4" fill="#FFEA00"/>
+  <circle cx="46" cy="22" r="2.4" fill="#FFEA00"/>
 </svg>
