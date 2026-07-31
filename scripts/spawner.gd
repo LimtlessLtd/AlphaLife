@@ -68,7 +68,8 @@ func _interval() -> float:
 		return 0.18 if _in_chaos else 0.7
 	# Spawn interval shrinks as run_speed climbs - the difficulty ramp lives
 	# entirely in main.gd's run_speed value, this just reacts to it.
-	return clampf(0.85 - run_speed / 1300.0, 0.2, 0.85)
+	var base: float = clampf(0.85 - run_speed / 1300.0, 0.2, 0.85)
+	return clampf(base * level_def.get("interval_mult", 1.0), 0.1, 0.85)
 
 func _schedule_next() -> void:
 	_timer.start(_interval())
@@ -110,6 +111,26 @@ func _spawn_one() -> void:
 	else:
 		_spawn_obstacle(lane, true)
 
+	if level_def.has("decoy_chance") and randf() < level_def.decoy_chance:
+		_spawn_decoy()
+
+## Level 8: a purely decorative lookalike NPC drifting down a lane - never
+## added to _active, never hit-tested, exists only to be visual noise next
+## to the real (shine-tagged) pickups.
+func _spawn_decoy() -> void:
+	var lane: int = randi() % lane_xs.size()
+	var decoy := Sprite2D.new()
+	decoy.texture = load("res://assets/sprites/gen_npc_farmer.svg")
+	decoy.modulate = Color(1, 1, 1, 0.65)
+	decoy.scale = Vector2(0.55, 0.55)
+	decoy.position = Vector2(lane_xs[lane], SPAWN_Y)
+	add_child(decoy)
+	var travel: float = (hit_y + DESPAWN_MARGIN) - SPAWN_Y
+	var duration: float = travel / maxf(run_speed, 50.0)
+	var tween := decoy.create_tween()
+	tween.tween_property(decoy, "position:y", hit_y + DESPAWN_MARGIN, duration)
+	tween.tween_callback(decoy.queue_free)
+
 func _spawn_pickup(lane: int, trailing: bool) -> void:
 	var pickup := RunnerPickup.new()
 	pickup.lane = lane
@@ -117,6 +138,7 @@ func _spawn_pickup(lane: int, trailing: bool) -> void:
 	pickup.stolen = (lane == stolen_lane)
 	if not level_def.is_empty():
 		pickup.tint = level_def.get("resource_color", Color(1, 1, 1, 1))
+		pickup.shine = level_def.has("decoy_chance")
 	if trailing:
 		# Faint connector reaching back toward the previous coin in this
 		# stream, spaced to match how far apart same-lane spawns land.

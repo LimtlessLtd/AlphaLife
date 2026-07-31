@@ -123,7 +123,7 @@ const LIST := [
 		"unlock_requires": "glitch_override", "achievement_id": "level11_clear", "badge_label": "OVERDRIVEN",
 		"enemy_low": "res://assets/sprites/lvl11_drone_low.svg",
 		"enemy_high": "res://assets/sprites/lvl11_drone_high.svg",
-		"missile_rate": 0.7,
+		"missile_rate": 0.7, "ramp_mult": 5.0, "interval_mult": 0.55,
 	},
 	{
 		"id": "algorithm_boss", "index": 12, "name": "Boss: The Algorithm",

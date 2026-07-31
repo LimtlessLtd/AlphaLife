@@ -130,6 +130,13 @@ static func play_intercept() -> void:
 		[1400.0, 2000.0, 0.08, "sine", 0.45],
 	])
 
+static func play_glitch() -> void:
+	_play("glitch", [
+		[400.0, 900.0, 0.05, "noise", 0.3],
+		[900.0, 300.0, 0.05, "square", 0.3],
+		[600.0, 1200.0, 0.06, "noise", 0.3],
+	])
+
 static func play_rizz_check() -> void:
 	_play("rizz_check", [
 		[784.0, 784.0, 0.08, "square", 0.4],

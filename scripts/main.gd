@@ -63,6 +63,25 @@ const GRINDSET_SPIKE_SOFT := 30.0
 # Level 6 (Fanum Tax Heist) thief NPC state.
 var _thief_t: float = 0.0
 
+# Level 9 (Griddy Pattern Gauntlet) Simon-Says state. Watches Runner's public
+# lane/is_jumping/is_sliding for edges rather than adding pattern-awareness
+# to runner.gd itself, so Runner stays a dumb, reusable input surface.
+const PATTERN_ICONS := {"left": "<", "right": ">", "jump": "^", "slide": "v"}
+const PATTERN_WINDOW := 4.0
+const PATTERN_GAP := 4.0
+var _pattern_active: bool = false
+var _pattern_next_t: float = 0.0
+var _pattern_window_t: float = 0.0
+var _pattern_sequence: Array = []
+var _pattern_index: int = 0
+var _prev_lane: int = 1
+var _prev_jumping: bool = false
+var _prev_sliding: bool = false
+
+# Level 10 (Glitch NPC Override) control-remap state.
+var _glitch_active: bool = false
+var _glitch_t: float = 0.0
+
 var level_background: LevelBackground
 var result_card: LevelResultCard
 var active_boss: BossEntity = null
@@ -213,7 +232,11 @@ func _process(delta: float) -> void:
 		else:
 			_base_run_speed = clampf(_base_run_speed + RUN_SPEED_RAMP * 6.0 * delta, RUN_SPEED_START * 0.55, RUN_SPEED_MAX)
 	else:
-		_base_run_speed = clampf(_base_run_speed + RUN_SPEED_RAMP * delta, RUN_SPEED_START, RUN_SPEED_MAX)
+		# Level 11: no new mechanic, just a much harder ramp_mult via
+		# level_def (pure top-end difficulty/bragging rights per the design
+		# doc) - defaults to 1.0 everywhere else, including endless mode.
+		var ramp_mult: float = level_def.get("ramp_mult", 1.0) if level_id != "" else 1.0
+		_base_run_speed = clampf(_base_run_speed + RUN_SPEED_RAMP * ramp_mult * delta, RUN_SPEED_START, RUN_SPEED_MAX)
 	run_speed = _base_run_speed * (ALPHA_SPEED_MULT if is_alpha_life else 1.0)
 	distance += run_speed * delta
 	spawner.run_speed = run_speed
@@ -281,6 +304,17 @@ func _process(delta: float) -> void:
 			if _thief_t >= level_def.thief_interval:
 				_thief_t = 0.0
 				_spawn_thief()
+
+		if level_active and level_def.has("pattern_len_min"):
+			_update_pattern_tracking(delta)
+
+		if level_active and level_def.has("glitch_interval"):
+			_glitch_t -= delta
+			if _glitch_t <= 0.0:
+				if _glitch_active:
+					_end_glitch()
+				else:
+					_start_glitch()
 
 		if level_active and level_def.goal_type == "boss":
 			if active_boss == null:
@@ -351,6 +385,10 @@ func _on_pickup_collected(amount: float) -> void:
 	if level_id != "" and not level_active:
 		return
 	level_pickups_collected += 1
+	if level_def.has("decoy_chance"):
+		# Level 8: goal is real pickups told apart from decoy NPCs, not a
+		# generic collected-amount tally.
+		level_counter += 1
 	_award_aura(amount, runner.global_position, Color(1.0, 0.85, 0.1))
 	spawn_floating_text(Phrases.random_combo(), runner.global_position + Vector2(0, -100), Color(1, 0.9, 0.2))
 
@@ -465,6 +503,16 @@ func _start_level() -> void:
 	_grindset_spike_t = 0.0
 	if level_def.has("slow_duration"):
 		_base_run_speed = RUN_SPEED_START * 0.55
+	_pattern_active = false
+	_prev_lane = runner.lane
+	_prev_jumping = false
+	_prev_sliding = false
+	if level_def.has("pattern_len_min"):
+		_pattern_next_t = PATTERN_GAP
+	_glitch_active = false
+	if level_def.has("glitch_interval"):
+		_glitch_t = level_def.glitch_interval * 0.5 # first glitch comes sooner
+		runner.set_controls_reversed(false)
 	spawn_toast(level_def.name.to_upper(), level_def.resource_color)
 
 func _check_level_progress() -> void:
@@ -610,6 +658,83 @@ func _on_pickup_stolen(world_pos: Vector2) -> void:
 		return
 	spawn_floating_text("STOLEN!", world_pos + Vector2(0, -20), Color(0.4, 0.85, 0.5))
 	SFX.play_stinky()
+
+func _update_pattern_tracking(delta: float) -> void:
+	if not _pattern_active:
+		_pattern_next_t -= delta
+		if _pattern_next_t <= 0.0:
+			_start_pattern()
+	else:
+		_pattern_window_t -= delta
+		if runner.lane != _prev_lane:
+			_check_pattern_input("right" if runner.lane > _prev_lane else "left")
+		if runner.is_jumping and not _prev_jumping:
+			_check_pattern_input("jump")
+		if runner.is_sliding and not _prev_sliding:
+			_check_pattern_input("slide")
+		if _pattern_active and _pattern_window_t <= 0.0:
+			_end_pattern(false)
+	_prev_lane = runner.lane
+	_prev_jumping = runner.is_jumping
+	_prev_sliding = runner.is_sliding
+
+func _start_pattern() -> void:
+	_pattern_active = true
+	_pattern_index = 0
+	var length: int = randi_range(int(level_def.pattern_len_min), int(level_def.pattern_len_max))
+	var options: Array = ["left", "right", "jump", "slide"]
+	_pattern_sequence.clear()
+	var icon_str: String = ""
+	for i in range(length):
+		var action: String = options[randi() % options.size()]
+		_pattern_sequence.append(action)
+		icon_str += PATTERN_ICONS[action] + " "
+	spawn_slam(icon_str.strip_edges(), Color(0.95, 0.3, 0.75))
+	SFX.play_rizz_check()
+	_pattern_window_t = PATTERN_WINDOW
+
+func _check_pattern_input(action: String) -> void:
+	if not _pattern_active:
+		return
+	if action == _pattern_sequence[_pattern_index]:
+		_pattern_index += 1
+		spawn_floating_text(PATTERN_ICONS[action], runner.global_position + Vector2(0, -120), Color(0.95, 0.3, 0.75))
+		if _pattern_index >= _pattern_sequence.size():
+			_end_pattern(true)
+	else:
+		_end_pattern(false)
+
+func _end_pattern(success: bool) -> void:
+	_pattern_active = false
+	if success:
+		level_counter += 1
+		spawn_toast("PATTERN LOCKED IN (%d/%d)" % [int(level_counter), int(level_def.goal_value)], Color(0.95, 0.3, 0.75))
+		SFX.play_combo_milestone()
+		if level_background:
+			level_background.pulse()
+	else:
+		flash_screen(Color(0.95, 0.3, 0.75, 0.25), 0.2)
+		SFX.play_stinky()
+	_pattern_next_t = PATTERN_GAP
+
+func _start_glitch() -> void:
+	_glitch_active = true
+	_glitch_t = level_def.glitch_duration
+	runner.set_controls_reversed(true)
+	if level_background:
+		level_background.pulse()
+	flash_edges(Color(0.3, 1.0, 0.8), 0.5)
+	screen_shake(10.0, 0.3)
+	spawn_slam("GLITCH!!", Color(0.3, 1.0, 0.8))
+	SFX.play_glitch()
+
+func _end_glitch() -> void:
+	_glitch_active = false
+	_glitch_t = level_def.glitch_interval
+	runner.set_controls_reversed(false)
+	if level_background:
+		level_background.pulse()
+	spawn_toast("CONTROLS RESTORED", Color(0.3, 1.0, 0.8))
 
 func _trigger_ramp_spike() -> void:
 	var mitigated: bool = level_budget >= GRINDSET_SPIKE_COST

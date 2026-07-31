@@ -20,6 +20,7 @@ var is_jumping: bool = false
 var is_sliding: bool = false
 var run_speed: float = 400.0
 var is_alpha: bool = false
+var controls_reversed: bool = false # Level 10: lane + jump/slide remapped
 
 var _trail_t: float = 0.0
 
@@ -51,6 +52,9 @@ func _ready() -> void:
 	_sprite.centered = false
 	_sprite.position = Vector2(-32, -100)
 	_visual.add_child(_sprite)
+
+func set_controls_reversed(active: bool) -> void:
+	controls_reversed = active
 
 func set_alpha(active: bool) -> void:
 	is_alpha = active
@@ -132,13 +136,19 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.physical_keycode:
 			KEY_LEFT, KEY_A:
-				move_lane(-1)
+				move_lane(1 if controls_reversed else -1)
 			KEY_RIGHT, KEY_D:
-				move_lane(1)
+				move_lane(-1 if controls_reversed else 1)
 			KEY_UP, KEY_W, KEY_SPACE:
-				start_jump()
+				if controls_reversed:
+					start_slide()
+				else:
+					start_jump()
 			KEY_DOWN, KEY_S:
-				start_slide()
+				if controls_reversed:
+					start_jump()
+				else:
+					start_slide()
 	elif event is InputEventScreenTouch:
 		if event.pressed:
 			_touch_start = event.position
@@ -159,8 +169,17 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _resolve_swipe(delta: Vector2) -> void:
 	if abs(delta.x) > abs(delta.y):
-		move_lane(1 if delta.x > 0 else -1)
+		var dir: int = 1 if delta.x > 0 else -1
+		if controls_reversed:
+			dir = -dir
+		move_lane(dir)
 	elif delta.y < 0:
-		start_jump()
+		if controls_reversed:
+			start_slide()
+		else:
+			start_jump()
 	else:
-		start_slide()
+		if controls_reversed:
+			start_jump()
+		else:
+			start_slide()

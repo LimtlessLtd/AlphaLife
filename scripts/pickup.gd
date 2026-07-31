@@ -6,6 +6,7 @@ extends RunnerEntity
 var amount: float = 1.0
 var trail_length: float = 0.0 # > 0 when part of a coin stream (spawner.gd)
 var stolen: bool = false # Level 6: this coin was claimed by the thief NPC
+var shine: bool = false # Level 8: extra tell so it reads apart from decoys
 # Level Mode reskin (level_defs.gd resource_color) - each level's themed
 # currency reuses this same coin shape tinted differently rather than 12
 # bespoke icons; white/opaque is a no-op tint so endless mode is unchanged.
@@ -35,6 +36,20 @@ func _ready() -> void:
 		# normal collectible.
 		var fade := create_tween()
 		fade.tween_property(shape, "modulate:a", 0.35, 0.5)
+
+	if shine:
+		# Level 8: a bright periodic flash pass so the real pickup pops out
+		# against the dimmer, static-modulate decoy NPCs drifting nearby.
+		var flash := Sprite2D.new()
+		flash.texture = shape.texture
+		flash.centered = true
+		flash.modulate = Color(1, 1, 1, 0)
+		add_child(flash)
+		var shine_tween := create_tween()
+		shine_tween.set_loops()
+		shine_tween.tween_property(flash, "modulate:a", 0.85, 0.25)
+		shine_tween.tween_property(flash, "modulate:a", 0.0, 0.25)
+		shine_tween.tween_interval(0.35)
 
 	# Breathing pulse so pickups read as "grab me" rather than sitting flat.
 	var tween := create_tween()
