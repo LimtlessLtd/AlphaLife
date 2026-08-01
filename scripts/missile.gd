@@ -3,7 +3,7 @@ extends Node2D
 
 ## Cross-cutting hazard (see .todo.md "missile intercepts"): flies in from
 ## off-lane toward the runner's current position and must be tapped/clicked
-## directly before it lands, instead of dodged with jump/slide/lane-switch -
+## directly before it lands, instead of dodged with jump/lane-switch -
 ## inverts the bonus-tap loop (runner.tapped) into a must-tap-to-survive one.
 ## Spawner owns spawning/lifetime bookkeeping; this node just animates
 ## itself and reports what happened via signals.

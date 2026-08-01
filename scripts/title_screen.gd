@@ -53,6 +53,11 @@ var _menu_combo_t: float = 0.0
 
 func _ready() -> void:
 	randomize()
+	# Reaching the title screen - app start, the MENU button, or LevelSelect's
+	# own "< TITLE" - is the one deliberate wipe boundary for the current
+	# campaign session's currency/upgrades (see GameState.session_snapshot).
+	GameState.clear_session()
+	GameState.clear_ghost()
 	_vp_size = get_viewport().get_visible_rect().size
 	_build_background()
 	_build_floaters()
@@ -155,7 +160,7 @@ func _build_marquee() -> void:
 	_marquee_width = maxf(_marquee_label.get_minimum_size().x, _vp_size.x)
 
 ## Three equally prominent entry points (.todo.md Title Screen Overhaul) -
-## ENDLESS MODE, LEVEL MODE, and OPTIONS, replacing the old implicit
+## ENDLESS, CAMPAIGN, and OPTIONS, replacing the old implicit
 ## "tap/click/press any key anywhere" prompt that silently meant "start
 ## endless." A real Button (mouse_filter STOP) per choice so a press here is
 ## consumed by the button's own gui_input and never reaches
@@ -168,8 +173,8 @@ func _build_mode_buttons() -> void:
 	var origin_x: float = _vp_size.x / 2.0 - total_w / 2.0
 	var y: float = _vp_size.y * 0.68
 
-	_build_mode_button("ENDLESS MODE", Vector2(origin_x, y), Vector2(btn_w, btn_h), Color(0.55, 1.0, 0.4), Color(0.08, 0.25, 0.05), _start_endless)
-	_build_mode_button("LEVEL MODE", Vector2(origin_x + btn_w + gap, y), Vector2(btn_w, btn_h), Color(0.5, 0.9, 1.0), Color(0.05, 0.15, 0.25), _go_to_levels)
+	_build_mode_button("ENDLESS", Vector2(origin_x, y), Vector2(btn_w, btn_h), Color(0.55, 1.0, 0.4), Color(0.08, 0.25, 0.05), _start_endless)
+	_build_mode_button("CAMPAIGN", Vector2(origin_x + btn_w + gap, y), Vector2(btn_w, btn_h), Color(0.5, 0.9, 1.0), Color(0.05, 0.15, 0.25), _go_to_levels)
 	_build_mode_button("OPTIONS", Vector2(origin_x + (btn_w + gap) * 2.0, y), Vector2(btn_w, btn_h), Color(0.85, 0.85, 0.9), Color(0.15, 0.15, 0.2), _go_to_options)
 
 func _build_mode_button(text: String, pos: Vector2, size: Vector2, bg: Color, font_color: Color, on_pressed: Callable) -> void:

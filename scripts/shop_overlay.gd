@@ -3,13 +3,13 @@ extends CanvasLayer
 
 ## Non-blocking shop panel. Toggling it never touches get_tree().paused -
 ## the runner keeps scrolling and generators keep ticking underneath.
-## Shop Rework (.todo.md): tabs (GENERATORS/DEFENDERS/POWER-UPS/PRESTIGE)
+## Shop Rework (.todo.md): tabs (GENERATORS/DEFENDERS/POWER-UPS/ALPHA/PRESTIGE)
 ## since each category's row behaves differently (buy-and-stack, count+tier,
 ## tiered/consumable/unlock, one-shot reset) rather than one flat
 ## Generators.LIST-only list.
 var main = null
 
-const TAB_NAMES := ["GENERATORS", "DEFENDERS", "POWER-UPS", "PRESTIGE"]
+const TAB_NAMES := ["GENERATORS", "DEFENDERS", "POWER-UPS", "ALPHA", "PRESTIGE"]
 
 var _panel: PanelContainer
 var _toggle: Button
@@ -18,6 +18,8 @@ var _tab_lists: Array = []
 var _generator_rows: Array = []
 var _defender_rows: Array = []
 var _powerup_rows: Array = []
+var _click_mult_row: ShopClickMultRow = null
+var _alpha_row: ShopAlphaRow = null
 var _prestige_row: ShopPrestigeRow = null
 var _open: bool = false
 var _active_tab: int = 0
@@ -93,9 +95,11 @@ func _ready() -> void:
 	page_root.add_child(def_list)
 	var pu_list := VBoxContainer.new()
 	page_root.add_child(pu_list)
+	var alpha_list := VBoxContainer.new()
+	page_root.add_child(alpha_list)
 	var prestige_list := VBoxContainer.new()
 	page_root.add_child(prestige_list)
-	_tab_lists = [gen_list, def_list, pu_list, prestige_list]
+	_tab_lists = [gen_list, def_list, pu_list, alpha_list, prestige_list]
 
 	for i in range(Generators.LIST.size()):
 		var row := ShopItemRow.new()
@@ -114,6 +118,14 @@ func _ready() -> void:
 		p_row.setup(i, self)
 		pu_list.add_child(p_row)
 		_powerup_rows.append(p_row)
+
+	_click_mult_row = ShopClickMultRow.new()
+	_click_mult_row.setup(self)
+	pu_list.add_child(_click_mult_row)
+
+	_alpha_row = ShopAlphaRow.new()
+	_alpha_row.setup(self)
+	alpha_list.add_child(_alpha_row)
 
 	_prestige_row = ShopPrestigeRow.new()
 	_prestige_row.setup(self)
@@ -169,6 +181,10 @@ func _any_affordable() -> bool:
 		return true
 	if main.can_afford_consumable("overclock_shift") or main.can_afford_consumable("golden_touch"):
 		return true
+	if main.can_afford_click_mult():
+		return true
+	if main.can_afford_alpha_battery() or main.can_afford_alpha_generator() or main.can_afford_alpha_overflow():
+		return true
 	if main.can_prestige():
 		return true
 	return false
@@ -180,5 +196,9 @@ func refresh() -> void:
 		row.refresh()
 	for row in _powerup_rows:
 		row.refresh()
+	if _click_mult_row != null:
+		_click_mult_row.refresh()
+	if _alpha_row != null:
+		_alpha_row.refresh()
 	if _prestige_row != null:
 		_prestige_row.refresh()

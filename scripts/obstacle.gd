@@ -1,16 +1,12 @@
 class_name RunnerObstacle
 extends RunnerEntity
 
-## LOW obstacles must be jumped over. HIGH obstacles must be slid under.
-## Spawner owns hit-resolution; this node is just the visual + data holder.
-enum Kind { LOW, HIGH }
+## Every obstacle is dodged the same way: jump over it. Spawner owns
+## hit-resolution; this node is just the visual + data holder.
 
-var kind: int = Kind.LOW
-# Level Mode reskins (level_defs.gd enemy_low/enemy_high) - defaults match
-# endless mode's original shared obstacle shapes exactly, so leaving these
-# unset changes nothing.
-var sprite_low: String = "res://assets/sprites/obstacle_low.png"
-var sprite_high: String = "res://assets/sprites/obstacle_high.png"
+# Level Mode reskin (level_defs.gd enemy_low) - defaults match endless mode's
+# original shared obstacle shape exactly, so leaving this unset changes nothing.
+var sprite: String = "res://assets/sprites/obstacle_low.png"
 
 var _shape: Sprite2D
 var _pulse_tween: Tween
@@ -18,23 +14,16 @@ var _pulse_tween: Tween
 func _ready() -> void:
 	_shape = Sprite2D.new()
 	_shape.centered = false
-	var label_y: float
-	if kind == Kind.LOW:
-		_shape.texture = load(sprite_low)
-		_shape.position = Vector2(-35, 0)
-		label_y = -16
-	else:
-		_shape.texture = load(sprite_high)
-		_shape.position = Vector2(-35, -80)
-		label_y = -96
+	_shape.texture = load(sprite)
+	_shape.position = Vector2(-35, 0)
 	add_child(_shape)
 
 	var label := Label.new()
-	label.text = "JUMP" if kind == Kind.LOW else "SLIDE"
+	label.text = "JUMP"
 	label.add_theme_color_override("font_color", Color.WHITE)
 	label.add_theme_font_size_override("font_size", 12)
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	label.position = Vector2(-18, label_y)
+	label.position = Vector2(-18, -16)
 	add_child(label)
 
 	# Warning pulse - brighter/darker so incoming obstacles read as urgent

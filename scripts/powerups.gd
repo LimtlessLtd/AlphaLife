@@ -34,5 +34,30 @@ const COMBO_SHIELD := {
 	"icon": "res://assets/sprites/pu_combo_shield.png",
 	"cost": 5000.0, "cooldown": 90.0,
 }
+# Crazy Power-ups (.todo.md) - two more "consumable" timed Power-ups,
+# same re-buyable/refresh-the-timer shape as Overclock Shift/Golden Touch.
+const FIVE_LANE_EXPANSION := {
+	"id": "five_lane_expansion", "name": "5-Lane Expansion", "kind": "consumable",
+	"flavor": "splits the track into 5 lanes for a while - more paths, more pickups",
+	"icon": "res://assets/sprites/pu_five_lane.png",
+	"cost": 3500.0, "duration": 30.0,
+}
+const RUNNER_CLONES := {
+	"id": "runner_clones", "name": "Runner Clones", "kind": "consumable",
+	"flavor": "ghost clones auto-collect pickups in every other lane",
+	"icon": "res://assets/sprites/pu_runner_clones.png",
+	"cost": 4000.0, "duration": 30.0,
+}
+# Mode Stacking & Secret Synergies (.todo.md "More modes to build toward") -
+# opt-in double-edged-sword: massively boosts Aura gain AND hazard density/
+# spawn rate for its (short, on purpose) duration. Locked behind triggering
+# Overclocked Rizz a few times first (main.gd.is_consumable_unlocked()) so
+# it reads as a discovered milestone, not just another flat shop purchase.
+const FERAL_MODE := {
+	"id": "feral_mode", "name": "Feral Mode", "kind": "consumable",
+	"flavor": "massive Aura gain, massively denser hazards - lean into the chaos",
+	"icon": "res://assets/sprites/pu_feral_mode.png",
+	"cost": 6000.0, "duration": 20.0,
+}
 
-const LIST := [AURA_MAGNET, OVERCLOCK_SHIFT, GOLDEN_TOUCH, COMBO_SHIELD]
+const LIST := [AURA_MAGNET, OVERCLOCK_SHIFT, GOLDEN_TOUCH, COMBO_SHIELD, FIVE_LANE_EXPANSION, RUNNER_CLONES, FERAL_MODE]

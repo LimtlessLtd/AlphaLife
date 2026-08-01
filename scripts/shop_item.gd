@@ -54,8 +54,16 @@ func refresh() -> void:
 	var count: int = int(main.owned.get(def.id, 0))
 	var cost: float = Generators.cost_for(index, count)
 	_name_label.text = "%s (x%d)" % [def.name, count]
-	_cost_label.text = "%d" % int(cost)
-	_buy_button.disabled = not main.can_afford(index)
+	if not main.is_generator_unlocked(index):
+		_cost_label.text = "LOCKED"
+		_flavor_label.text = main.generator_lock_hint(index)
+		_buy_button.text = "LOCKED"
+		_buy_button.disabled = true
+	else:
+		_cost_label.text = NumberFormat.compact(cost)
+		_flavor_label.text = def.flavor
+		_buy_button.text = "BUY"
+		_buy_button.disabled = not main.can_afford(index)
 
 func _on_buy_pressed() -> void:
 	shop.main.buy_generator(index)

@@ -63,7 +63,7 @@ func _ready() -> void:
 func show_result(won: bool, level_name: String, badge_text: String, accent: Color) -> void:
 	_active = false # ignore input during the entrance beat
 	_root.visible = true
-	_title_label.text = "LEVEL CLEAR" if won else "LEVEL FAILED"
+	_title_label.text = "W" if won else "L"
 	_title_label.add_theme_color_override("font_color", accent)
 	_title_label.scale = Vector2(2.2, 2.2)
 	_title_label.modulate = Color(accent, 0.0)

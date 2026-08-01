@@ -10,6 +10,11 @@ func _ready() -> void:
 
 	var root := Control.new()
 	root.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	# Dropped below the top HUD band (hud.gd's currency/combo readout and
+	# ALPHA LIFE meter both live in roughly y=14-56) into the natural gap
+	# just above where SHOP/MENU sit - a wide toast used to stretch
+	# edge-to-edge right over the top HUD corners.
+	root.offset_top = 110.0
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(root)
 

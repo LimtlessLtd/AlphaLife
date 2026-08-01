@@ -332,12 +332,92 @@ static func play_goy_pew() -> void:
 		[2200.0, 900.0, 0.06, "sine", 0.4],
 	])
 
+## Stinky Mode (.todo.md) - whole-mode entry/exit stings, distinct from the
+## existing one-off play_stinky() honk (still used per-hit by
+## fail_feedback.gd) so a full three-hit streak reads as "a mode changed,"
+## not just another buzzer. Entry descends (bad), exit ascends (relief) -
+## same mirrored shape as play_alpha_activate()'s rising stack, just the
+## noise/square "fart" family instead of clean tones.
+static func play_stinky_enter() -> void:
+	_play("stinky_enter", [
+		[320.0, 160.0, 0.1, "noise", 0.4],
+		[260.0, 110.0, 0.12, "square", 0.42],
+		[180.0, 70.0, 0.14, "noise", 0.4],
+		[130.0, 45.0, 0.2, "square", 0.44],
+	])
+
+static func play_stinky_exit() -> void:
+	_play("stinky_exit", [
+		[70.0, 130.0, 0.08, "square", 0.35],
+		[110.0, 200.0, 0.08, "noise", 0.3],
+		[180.0, 320.0, 0.12, "sine", 0.4],
+	])
+
+static var _stinky_player: AudioStreamPlayer = null
+
+# Dedicated (non-pooled) player, same reasoning as play_alpha_loop()/
+# play_overclock_loop() - a held multi-second drone can't survive the shared
+# round-robin pool.
+static func play_stinky_loop() -> void:
+	Settings.ensure_buses()
+	if _stinky_player == null:
+		_stinky_player = AudioStreamPlayer.new()
+		_stinky_player.bus = "SFX"
+		_root().add_child(_stinky_player)
+	_stinky_player.stream = _build_stinky_loop()
+	_stinky_player.volume_db = -12.0
+	_stinky_player.play()
+
+static func stop_stinky_loop() -> void:
+	if _stinky_player != null:
+		_stinky_player.stop()
+
+static func _build_stinky_loop() -> AudioStreamWAV:
+	var key := "stinky_loop"
+	if _cache.has(key):
+		return _cache[key]
+
+	# Low wobbling buzz + a thin noise layer for a "wet fart drone" texture,
+	# integer cycle counts across `duration` so the loop point never clicks.
+	var duration := 0.6
+	var sample_count: int = int(duration * MIX_RATE)
+	var bytes := PackedByteArray()
+	bytes.resize(sample_count * 2)
+	for i in range(sample_count):
+		var t: float = float(i) / float(MIX_RATE)
+		var tone: float = sin(t * TAU * 70.0) * 0.5 + sin(t * TAU * 95.3) * 0.3
+		var wobble: float = 0.6 + 0.4 * sin(t * TAU * 5.0)
+		var noise: float = randf_range(-1.0, 1.0) * 0.08
+		var sample: float = clampf((tone * wobble + noise) * 0.22, -1.0, 1.0)
+		bytes.encode_s16(i * 2, int(sample * 32767.0))
+
+	var wav := AudioStreamWAV.new()
+	wav.data = bytes
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = MIX_RATE
+	wav.stereo = false
+	wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	wav.loop_begin = 0
+	wav.loop_end = sample_count
+	_cache[key] = wav
+	return wav
+
 static func play_shield_pop() -> void:
 	# Shared "a hit was absorbed" sting for NPC Bodyguard and Combo Shield -
 	# a bright rising ping that pops down into a short thud.
 	_play("shield_pop", [
 		[500.0, 900.0, 0.05, "sine", 0.4],
 		[900.0, 500.0, 0.1, "square", 0.35],
+	])
+
+## Hyperfocus (.todo.md Mode Stacking) - fires alongside play_shield_pop()
+## when a Combo Shield block lands during an already-high combo. A sharp
+## downward sweep settling into a low sustained tone, selling "focus
+## snapping in" rather than a reward chime.
+static func play_hyperfocus_enter() -> void:
+	_play("hyperfocus_enter", [
+		[1200.0, 300.0, 0.18, "sine", 0.4],
+		[220.0, 180.0, 0.22, "square", 0.3],
 	])
 
 ## Title screen tappable floaters (.todo.md Title Screen Overhaul) - a short
@@ -438,3 +518,91 @@ static func _build_alpha_loop() -> AudioStreamWAV:
 	wav.loop_end = sample_count
 	_cache[key] = wav
 	return wav
+
+## Overclocked Rizz (.todo.md Mode Stacking & Secret Synergies) - a mode
+## nested inside Alpha Life, so its activation sting sits an octave-plus
+## above play_alpha_activate() and its loop layers a brighter, faster-
+## tremolo tone on top of play_alpha_loop() rather than replacing it.
+
+static func play_overclocked_rizz_activate() -> void:
+	_play("overclocked_rizz_activate", [
+		[660.0, 660.0, 0.05, "square", 0.35],
+		[990.0, 990.0, 0.05, "square", 0.38],
+		[1320.0, 1320.0, 0.05, "square", 0.4],
+		[1980.0, 1980.0, 0.14, "sine", 0.5],
+	])
+
+static var _overclocked_rizz_player: AudioStreamPlayer = null
+
+# Dedicated (non-pooled) player, same reasoning as play_alpha_loop() - layers
+# alongside it rather than replacing it, so both need to survive independently.
+static func play_overclocked_rizz_loop() -> void:
+	Settings.ensure_buses()
+	if _overclocked_rizz_player == null:
+		_overclocked_rizz_player = AudioStreamPlayer.new()
+		_overclocked_rizz_player.bus = "SFX"
+		_root().add_child(_overclocked_rizz_player)
+	_overclocked_rizz_player.stream = _build_overclocked_rizz_loop()
+	_overclocked_rizz_player.volume_db = -11.0
+	_overclocked_rizz_player.play()
+
+static func stop_overclocked_rizz_loop() -> void:
+	if _overclocked_rizz_player != null:
+		_overclocked_rizz_player.stop()
+
+static func _build_overclocked_rizz_loop() -> AudioStreamWAV:
+	var key := "overclocked_rizz_loop"
+	if _cache.has(key):
+		return _cache[key]
+
+	var duration := 0.35
+	var sample_count: int = int(duration * MIX_RATE)
+	var bytes := PackedByteArray()
+	bytes.resize(sample_count * 2)
+	for i in range(sample_count):
+		var t: float = float(i) / float(MIX_RATE)
+		var tone: float = sin(t * TAU * 1320.0) * 0.4 + sin(t * TAU * 1980.3) * 0.25
+		var trem: float = 0.6 + 0.4 * sin(t * TAU * 7.0)
+		var sample: float = clampf(tone * trem * 0.2, -1.0, 1.0)
+		bytes.encode_s16(i * 2, int(sample * 32767.0))
+
+	var wav := AudioStreamWAV.new()
+	wav.data = bytes
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = MIX_RATE
+	wav.stereo = false
+	wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	wav.loop_begin = 0
+	wav.loop_end = sample_count
+	_cache[key] = wav
+	return wav
+
+## Synergy sting (.todo.md Mode Stacking) - Aura Magnet pull + Golden Touch
+## overlap on a single pickup. Distinct pitch from play_pickup(), layered on
+## top of it rather than replacing it, undocumented anywhere in the UI.
+static func play_pickup_synergy() -> void:
+	_play("pickup_synergy", [
+		[1200.0, 1800.0, 0.05, "sine", 0.4],
+		[1800.0, 2400.0, 0.08, "sine", 0.35],
+	])
+
+## More on-screen interactive chaos (.todo.md) - Mystery Crates, Bonus
+## Targets, and near-miss callouts each get their own distinct sting.
+
+static func play_crate_open() -> void:
+	_play("crate_open", [
+		[500.0, 500.0, 0.05, "square", 0.35],
+		[750.0, 750.0, 0.05, "square", 0.38],
+		[1000.0, 1500.0, 0.12, "sine", 0.45],
+	])
+
+static func play_bonus_target_hit() -> void:
+	_play("bonus_target_hit", [
+		[900.0, 900.0, 0.05, "sine", 0.4],
+		[1300.0, 1300.0, 0.05, "sine", 0.42],
+		[1800.0, 1800.0, 0.1, "sine", 0.46],
+	])
+
+## A short, sharp whoosh - "that was close," not a real hit or a real reward.
+static func play_near_miss() -> void:
+	_play("near_miss", [[1400.0, 700.0, 0.06, "square", 0.3]])

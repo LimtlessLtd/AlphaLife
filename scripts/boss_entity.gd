@@ -5,9 +5,9 @@ extends Node2D
 ## one-off script per boss level - Level 4's Gyat Golem and Level 12's
 ## Algorithm are both instances of this, differing only by sprite/HP/timing/
 ## flood_lanes. Phase loop: telegraph (warning beat) -> dodge (forces a real
-## jump/slide/lane-switch via Spawner's normal obstacle hit-test - no damage
-## input accepted) -> vulnerable (tap/click the boss sprite to drain HP) ->
-## repeat until HP hits 0.
+## jump/lane-switch via Spawner's normal obstacle hit-test - no damage input
+## accepted) -> vulnerable (tap/click the boss sprite to drain HP) -> repeat
+## until HP hits 0.
 ##
 ## Simplification: rather than the boss's own body scrolling down a lane and
 ## needing to be "reached", it hovers above the track and drives Spawner to
@@ -74,9 +74,9 @@ func _enter_dodge() -> void:
 		var safe_lane: int = randi() % _lane_xs.size()
 		for l in range(_lane_xs.size()):
 			if l != safe_lane:
-				_spawner.spawn_forced_obstacle(l, randi() % 2 == 0)
+				_spawner.spawn_forced_obstacle(l)
 	else:
-		_spawner.spawn_forced_obstacle(randi() % _lane_xs.size(), randi() % 2 == 0)
+		_spawner.spawn_forced_obstacle(randi() % _lane_xs.size())
 
 func _enter_vulnerable() -> void:
 	phase = Phase.VULNERABLE

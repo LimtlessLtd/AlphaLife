@@ -69,17 +69,22 @@ func refresh() -> void:
 			else:
 				var radius_text: String = ("current radius %d - " % int(def.tiers[tier - 1].radius)) if tier > 0 else "not active - "
 				_status_label.text = "%stier %d/%d" % [radius_text, tier, def.tiers.size()]
-				_action_button.text = ("UPGRADE (%d)" % int(def.tiers[tier].cost)) if tier > 0 else ("BUY (%d)" % int(def.tiers[tier].cost))
+				_action_button.text = ("UPGRADE (%s)" % NumberFormat.compact(def.tiers[tier].cost)) if tier > 0 else ("BUY (%s)" % NumberFormat.compact(def.tiers[tier].cost))
 				_action_button.disabled = not main.can_afford_magnet()
 		"consumable":
-			var remaining: float = main.get_consumable_remaining(def.id)
-			_status_label.text = ("ACTIVE %.0fs left" % remaining) if remaining > 0.0 else "inactive"
-			_action_button.text = "ACTIVATE (%d)" % int(def.cost)
-			_action_button.disabled = not main.can_afford_consumable(def.id)
+			if not main.is_consumable_unlocked(def.id):
+				_status_label.text = main.consumable_lock_hint(def.id)
+				_action_button.text = "LOCKED"
+				_action_button.disabled = true
+			else:
+				var remaining: float = main.get_consumable_remaining(def.id)
+				_status_label.text = ("ACTIVE %.0fs left" % remaining) if remaining > 0.0 else "inactive"
+				_action_button.text = "ACTIVATE (%s)" % NumberFormat.compact(def.cost)
+				_action_button.disabled = not main.can_afford_consumable(def.id)
 		"unlock":
 			if not main.combo_shield_owned:
 				_status_label.text = "not owned"
-				_action_button.text = "BUY (%d)" % int(def.cost)
+				_action_button.text = "BUY (%s)" % NumberFormat.compact(def.cost)
 				_action_button.disabled = not main.can_afford_combo_shield()
 			else:
 				_status_label.text = "READY" if main.combo_shield_status_ready() else "recharging..."

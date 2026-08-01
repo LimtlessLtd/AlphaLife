@@ -26,28 +26,62 @@ const THEMES := {
 	"corrupted_void": {"far": Color(0.05, 0.05, 0.08), "mid": Color(0.1, 0.05, 0.12), "near": Color(0.15, 0.08, 0.18), "shape": "scanlines", "cameo": ["res://assets/sprites/gen_skibidi_uncle.png"], "glitch": true},
 	"hyperspeed": {"far": Color(0.05, 0.02, 0.12), "mid": Color(0.16, 0.05, 0.32), "near": Color(0.32, 0.1, 0.5), "shape": "streaks", "cameo": []},
 	"glitch_code_void": {"far": Color(0.02, 0.06, 0.04), "mid": Color(0.04, 0.13, 0.08), "near": Color(0.06, 0.22, 0.12), "shape": "scanlines", "cameo": ["res://assets/sprites/gen_gyat_golem.png"], "glitch": true},
+	# Secret Level 13 - Space World (.todo.md). "particles" for far/mid too
+	# (not just the near layer every other theme already hardcodes it for)
+	# turns the exact same existing layer system into a 3-depth starfield -
+	# no new shape code needed, just three star-colored layers at increasing
+	# brightness/density. Cameo drift cast is 2 of the "Space World enemy/
+	# cameo material" cast (the rest are space_spawner.gd's actual junk).
+	"space": {"far": Color(0.03, 0.03, 0.1), "mid": Color(0.06, 0.06, 0.18), "near": Color(0.12, 0.1, 0.28), "shape": "particles", "cameo": ["res://assets/sprites/space_ballerina_cappuccina.png", "res://assets/sprites/space_chimpanzini_bananini.png"]},
 }
 const BAND_SHAPES := ["tiers", "crops", "beams", "scanlines"]
 
 var run_speed: float = 0.0
+
+# Give endless mode a real background (.todo.md Scenery & Background
+# Overhaul) - endless has no level_def.background_theme of its own, so it
+# rotates through this curated handful instead of the full 12, biased toward
+# palettes that don't read as tied to one specific level's story beat
+# (skips corrupted_void/glitch_code_void's "glitch" flag, hyperspeed's no-
+# cameo starkness) so any theme landed on feels like a reasonable generic
+# backdrop rather than an out-of-context callback.
+const ENDLESS_THEMES := ["sewer", "ohio", "colosseum", "grindset_gym", "zen_dojo", "pixel_farm", "dance_floor"]
 
 var _layers: Array = [] # each: {"nodes": Array, "frac": float, "span": float}
 var _theme_cfg: Dictionary = {}
 var _t: float = 0.0
 var _pulse_t: float = 0.0
 var _saturation: float = 0.0
+var _viewport_size: Vector2 = Vector2.ZERO
 
 func setup(theme: String, viewport_size: Vector2) -> void:
 	# Children carry their own explicit z_index (-30/-25/-20) - leave this
 	# root node's own z_index at 0 (Node2D z_index is relative to parent by
 	# default) so those values are the actual effective depth, not stacked
 	# on top of a z_index set here too.
+	_viewport_size = viewport_size
+	_apply_theme(theme)
+
+## Endless mode's periodic re-theme (main.gd ticks this by distance) and
+## Level Mode's one-time setup() above both funnel through here - clears
+## whatever layer/cameo nodes the previous theme built (mirrors
+## LaneTrack.resize()'s same "pre-built Nodes, not re-read every frame"
+## problem) and rebuilds fresh so a long endless run keeps introducing new
+## "places" instead of looping one backdrop for the whole run.
+func set_theme(theme: String) -> void:
+	for entry in _layers:
+		for node in entry.nodes:
+			node.queue_free()
+	_layers.clear()
+	_apply_theme(theme)
+
+func _apply_theme(theme: String) -> void:
 	_theme_cfg = THEMES.get(theme, THEMES["sewer"])
 	var shape: String = _theme_cfg.shape
 
-	_build_layer(_theme_cfg.far, shape, viewport_size, 0.2, 130.0, -30)
-	_build_layer(_theme_cfg.mid, shape, viewport_size, 0.5, 170.0, -25)
-	_build_layer(_theme_cfg.near, "particles", viewport_size, 0.8, 90.0, -20)
+	_build_layer(_theme_cfg.far, shape, _viewport_size, 0.2, 130.0, -30)
+	_build_layer(_theme_cfg.mid, shape, _viewport_size, 0.5, 170.0, -25)
+	_build_layer(_theme_cfg.near, "particles", _viewport_size, 0.8, 90.0, -20)
 
 	for cameo_path in _theme_cfg.get("cameo", []):
 		var tex: Texture2D = load(cameo_path)
@@ -56,9 +90,9 @@ func setup(theme: String, viewport_size: Vector2) -> void:
 		sp.modulate = Color(1, 1, 1, 0.16)
 		sp.scale = Vector2(1.5, 1.5)
 		sp.z_index = -25
-		sp.position = Vector2(randf_range(60, viewport_size.x - 60), randf_range(-viewport_size.y, 0))
+		sp.position = Vector2(randf_range(60, _viewport_size.x - 60), randf_range(-_viewport_size.y, 0))
 		add_child(sp)
-		var span: float = viewport_size.y + 300.0
+		var span: float = _viewport_size.y + 300.0
 		_layers.append({"nodes": [sp], "frac": 0.35, "span": span})
 
 func _build_layer(color: Color, shape: String, vp: Vector2, frac: float, spacing: float, z: int) -> void:
@@ -159,6 +193,13 @@ func _process(delta: float) -> void:
 ## briefly brighten/jitter the whole backdrop in sync with that beat.
 func pulse() -> void:
 	_pulse_t = 0.25
+
+## Make the lane surface itself less boring (.todo.md Scenery & Background
+## Overhaul) - main.gd feeds this straight into LaneTrack.set_accent_color()
+## so the ground's plank motif tints toward whichever theme is currently
+## active instead of reading as a generic strip pasted on top of the scene.
+func accent_color() -> Color:
+	return _theme_cfg.get("near", Color(1, 1, 1))
 
 ## 0..1 - eases the backdrop toward a warmer/brighter grade, used by Level 7's
 ## last-15s sprint finish.

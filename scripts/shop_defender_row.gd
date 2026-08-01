@@ -72,19 +72,19 @@ func refresh() -> void:
 
 	if count == 0:
 		_status_label.text = "not deployed"
-		_add_button.text = "BUY (%d)" % int(Defenders.count_cost_for(index, 0))
+		_add_button.text = "BUY (%s)" % NumberFormat.compact(Defenders.count_cost_for(index, 0))
 		_add_button.disabled = not main.can_afford_defender_count(index)
 		_upgrade_button.visible = false
 	else:
 		_status_label.text = "Tier %d/%d - 1 per %ds each" % [tier, def.tiers.size(), int(Defenders.cooldown_for(index, tier))]
-		_add_button.text = "ADD (%d)" % int(Defenders.count_cost_for(index, count))
+		_add_button.text = "ADD (%s)" % NumberFormat.compact(Defenders.count_cost_for(index, count))
 		_add_button.disabled = not main.can_afford_defender_count(index)
 		_upgrade_button.visible = true
 		if tier >= def.tiers.size():
 			_upgrade_button.text = "MAX TIER"
 			_upgrade_button.disabled = true
 		else:
-			_upgrade_button.text = "UPGRADE (%d)" % int(Defenders.tier_cost_for(index, tier))
+			_upgrade_button.text = "UPGRADE (%s)" % NumberFormat.compact(Defenders.tier_cost_for(index, tier))
 			_upgrade_button.disabled = not main.can_afford_defender_tier(index)
 
 func _on_add_pressed() -> void:
